@@ -1,0 +1,42 @@
+diff --git a/ultramodern/include/ultramodern/ultramodern.hpp b/ultramodern/include/ultramodern/ultramodern.hpp
+index 79670bc..a1cdbbc 100644
+--- a/ultramodern/include/ultramodern/ultramodern.hpp
++++ b/ultramodern/include/ultramodern/ultramodern.hpp
+@@ -165,6 +165,8 @@ bool is_game_started();
+ void set_present_at_swap(bool present_at_swap);
+ 
+ void quit();
++// Holds the VIs, and with them the game, while the app is in the background (Android).
++void set_vis_paused(bool paused);
+ void join_event_threads();
+ void join_thread_cleaner_thread();
+ void join_saving_thread();
+diff --git a/ultramodern/src/events.cpp b/ultramodern/src/events.cpp
+index 1f88502..811c6b5 100644
+--- a/ultramodern/src/events.cpp
++++ b/ultramodern/src/events.cpp
+@@ -424,6 +424,12 @@ extern moodycamel::LightweightSemaphore graphics_shutdown_ready;
+ 
+ void set_dummy_vi(bool odd);
+ 
++static std::atomic_bool vis_paused = false;
++
++void ultramodern::set_vis_paused(bool paused) {
++    vis_paused = paused;
++}
++
+ void vi_thread_func() {
+     ultramodern::set_native_thread_name("VI Thread");
+     // This thread should be prioritized over every other thread in the application, as it's what allows
+@@ -434,6 +440,11 @@ void vi_thread_func() {
+     int remaining_retraces = 1;
+ 
+     while (!exited) {
++        // No VI while the app is in the background: without one the game makes no new audio or gfx lists, and waits.
++        while (vis_paused && !exited) {
++            std::this_thread::sleep_for(5ms);
++        }
++
+         // Determine the next VI time (more accurate than adding 16ms each VI interrupt)
+         auto next = ultramodern::get_start() + (total_vis * 1000000us) / (60 * ultramodern::get_speed_multiplier());
+         //if (next > std::chrono::high_resolution_clock::now()) {

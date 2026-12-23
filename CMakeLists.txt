@@ -96,6 +96,34 @@ endif()
 include(${CMAKE_SOURCE_DIR}/lib/N64Recomp-browser/patches/apply.cmake)
 n64recomp_browser_apply_patches(${CMAKE_SOURCE_DIR}/lib)
 
+if (ANDROID)
+    # The Android app (android/, docs/android.md). Its changes to the same checkouts, over those patches; SDL2 and
+    # FreeType, which the NDK has none of; and libmain.so in pages of 16 KB, as Android 15's devices can have.
+    include(${CMAKE_SOURCE_DIR}/android/patches/apply.cmake)
+    add_link_options(-Wl,-z,max-page-size=16384)
+    set(SDL_STATIC OFF CACHE BOOL "" FORCE)
+    set(SDL_TEST OFF CACHE BOOL "" FORCE)
+    add_subdirectory(${CMAKE_SOURCE_DIR}/android/deps/SDL ${CMAKE_BINARY_DIR}/SDL EXCLUDE_FROM_ALL)
+    set(SDL2_INCLUDE_DIRS ${CMAKE_SOURCE_DIR}/android/deps/SDL/include)
+    set(RT64_ANDROID_SDL2_INCLUDE_DIRS ${SDL2_INCLUDE_DIRS})
+    # Some of RecompFrontend includes its headers as SDL2/SDL.h.
+    file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/sdl_include)
+    file(CREATE_LINK ${SDL2_INCLUDE_DIRS} ${CMAKE_BINARY_DIR}/sdl_include/SDL2 SYMBOLIC)
+    include_directories(${SDL2_INCLUDE_DIRS} ${CMAKE_BINARY_DIR}/sdl_include)
+    foreach (lib ZLIB BZIP2 PNG HARFBUZZ BROTLI)
+        set(FT_DISABLE_${lib} ON CACHE BOOL "" FORCE)
+    endforeach()
+    add_subdirectory(${CMAKE_SOURCE_DIR}/android/deps/freetype ${CMAKE_BINARY_DIR}/freetype EXCLUDE_FROM_ALL)
+    if (NOT TARGET Freetype::Freetype)
+        add_library(Freetype::Freetype ALIAS freetype)
+    endif()
+    set(FREETYPE_FOUND TRUE)
+    set(Freetype_FOUND TRUE)
+    # RmlUi finds it by find_package, which this answers.
+    set(CMAKE_DISABLE_FIND_PACKAGE_Freetype OFF)
+    list(PREPEND CMAKE_MODULE_PATH ${CMAKE_SOURCE_DIR}/android/cmake)
+endif()
+
 # The engine draws a frame in several RSP tasks (one a camera, the board's sprites and text in a later one), which RT64
 # interpolates as one game frame with RT64_GAME_FRAME_WORKLOADS, on with Emscripten and here on the desktop too: each
 # task interpolated as a frame of its own drew frames between the game's from the first tasks alone, without the HUD,
@@ -176,6 +204,7 @@ endif()
 
 target_include_directories(RecompiledFuncs PRIVATE
     ${CMAKE_SOURCE_DIR}/include
+    ${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/thirdparty/sse2neon # aspMain_rsp.cpp, on ARM
     ${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/ultramodern/include
     ${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/librecomp/include
     ${CMAKE_SOURCE_DIR}/lib/N64ModernRuntime/N64Recomp/include
@@ -190,6 +219,10 @@ target_sources(RecompiledFuncs PRIVATE ${FUNC_C_SOURCES} ${FUNC_CXX_SOURCES})
 # (the runtime's own N64Recomp, target N64RecompCLI). Needs a clang with a MIPS backend and ld.lld
 # (PATCHES_C_COMPILER, PATCHES_LD). MP_PATCHES=OFF is for CI only,
 # which stops before linking: the game needs the patches to load its overlays and run its processes.
+if (ANDROID)
+    # They are recompiled on the build machine first (tools/build_android.sh).
+    set(MP_PATCHES_PREBUILT ON)
+endif()
 option(MP_PATCHES "Build the patches library (the game needs it)" ON)
 set(PATCHES_C_COMPILER clang CACHE STRING "clang with a MIPS backend, for patches/")
 set(PATCHES_LD ld.lld CACHE STRING "ld.lld, for patches/")
@@ -215,6 +248,7 @@ if (MP_PATCHES)
         ${CMAKE_SOURCE_DIR}/RecompiledPatches/patches_bin.c
     )
 
+if (NOT MP_PATCHES_PREBUILT)
     # make is incremental, so this runs every build and relinks only when a patch source changed.
     add_custom_target(PatchesBin
         COMMAND ${CMAKE_COMMAND} -E env CC=${PATCHES_C_COMPILER} LD=${PATCHES_LD} make
@@ -250,8 +284,17 @@ if (MP_PATCHES)
         DEPENDS ${CMAKE_SOURCE_DIR}/patches/patches.bin
     )
 endif()
+endif()
 
-add_executable(MarioParty2Recompiled)
+if (ANDROID)
+    # SDLActivity loads it and calls its SDL_main.
+    add_library(MarioParty2Recompiled SHARED ${CMAKE_SOURCE_DIR}/android/native/android_glue.cpp)
+    set_target_properties(MarioParty2Recompiled PROPERTIES OUTPUT_NAME main)
+    target_include_directories(MarioParty2Recompiled PRIVATE ${CMAKE_SOURCE_DIR}/android/native)
+    target_link_libraries(MarioParty2Recompiled PRIVATE SDL2 Freetype::Freetype android log)
+else()
+    add_executable(MarioParty2Recompiled)
+endif()
 
 target_sources(MarioParty2Recompiled PRIVATE
     ${CMAKE_SOURCE_DIR}/src/main/main.cpp
@@ -488,7 +531,7 @@ if (EMSCRIPTEN)
     target_link_options(MarioParty2Recompiled PRIVATE
         "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/assets@/assets"
         "SHELL:--preload-file ${CMAKE_SOURCE_DIR}/recompcontrollerdb.txt@/recompcontrollerdb.txt")
-else()
+elseif (NOT ANDROID)
     target_link_libraries(MarioParty2Recompiled PRIVATE nfd)
 endif()
 

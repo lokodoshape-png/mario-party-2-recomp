@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="install_failed">Não foi possível instalar os arquivos do jogo. O armazenamento está cheio?</string>
+    <string name="no_picker">Este aparelho não tem um seletor de arquivos.</string>
+    <string name="read_failed">Não foi possível ler o arquivo.</string>
+    <string name="edit_help">Arraste cada controle para o lugar dele. Toque em um para mudar só o tamanho dele.</string>
+    <string name="edit_smaller">Menor</string>
+    <string name="edit_larger">Maior</string>
+    <string name="edit_fainter">Mais fraco</string>
+    <string name="edit_stronger">Mais forte</string>
+    <string name="edit_reset">Restaurar</string>
+    <string name="edit_done">Concluir</string>
+</resources>

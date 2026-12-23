@@ -74,6 +74,11 @@ left, then the program is restarted in the same folder with `saves/` and its fil
 `tools/load_plan.txt` finds the setting read back by the title, the file untouched until Toad's question in Mario
 Land, and Stereo saved again through the links.
 
+## Android
+
+This fork is adding an Android app with touch controls. It builds, and hasn't been run on a device yet:
+[docs/android.md](docs/android.md).
+
 ## Controls
 
 A gamepad, or the keyboard.

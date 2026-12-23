@@ -13,16 +13,17 @@
 #include <cinttypes>
 #include <filesystem>
 
-#ifndef __EMSCRIPTEN__
-#include "nfd.h" // a browser has no native file dialogs; RecompFrontend asks the page instead
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
+#include "nfd.h" // a browser has no native file dialogs; RecompFrontend asks the page instead, and Android's picker there
 #endif
 
 #include "ultramodern/ultra64.h"
 #include "ultramodern/ultramodern.hpp"
 
 #define SDL_MAIN_HANDLED
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__ANDROID__)
 #include "SDL.h"
+#include "SDL_syswm.h"
 #else
 #include "SDL2/SDL.h"
 #include "SDL2/SDL_syswm.h"
@@ -67,7 +68,9 @@
 #include "../../lib/mario-party-engine/src/netplay/engine_native.h"
 #include "../../lib/mario-party-engine/src/netplay/menu.h"
 #endif
-#if defined(__linux__)
+#if defined(__ANDROID__)
+#include "android_glue.h"
+#elif defined(__linux__)
 #include "window_icon_bmp.h"
 #endif
 
@@ -97,6 +100,10 @@ ultramodern::gfx_callbacks_t::gfx_data_t create_gfx() {
     if (SDL_Init(sdl_subsystems) < 0) {
         exit_error("Failed to initialize SDL2: %s\n", SDL_GetError());
     }
+
+#ifdef __ANDROID__
+    mp_android::init();
+#endif
 
     fprintf(stdout, "SDL Video Driver: %s\n", SDL_GetCurrentVideoDriver());
     return {};
@@ -136,6 +143,9 @@ ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::
 
 #if defined(__APPLE__)
     flags |= SDL_WINDOW_METAL;
+#elif defined(__ANDROID__)
+    // plume makes its own surface from the native window; SDL_WINDOW_VULKAN keeps SDL from putting an EGL one on it.
+    flags |= SDL_WINDOW_VULKAN | SDL_WINDOW_FULLSCREEN;
 #elif defined(RT64_SDL_WINDOW_VULKAN)
     flags |= SDL_WINDOW_VULKAN;
 #endif
@@ -150,7 +160,7 @@ ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::
         exit_error("Failed to create window: %s\n", SDL_GetError());
     }
 
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__ANDROID__)
     // On Windows SDL gives the window the executable's icon (icons/app.rc). Elsewhere the window has none until it is
     // given one: icons/icon.bmp, built in (CMakeLists.txt; tools/icon.py makes it).
     if (SDL_Surface* icon = SDL_LoadBMP_RW(SDL_RWFromConstMem(window_icon_bmp, (int)window_icon_bmp_size), 1)) {
@@ -177,6 +187,9 @@ ultramodern::renderer::WindowHandle create_window(ultramodern::gfx_callbacks_t::
 }
 
 void update_gfx(void*) {
+#ifdef __ANDROID__
+    mp_android::update();
+#endif
     recompinput::handle_events();
 }
 
@@ -468,7 +481,11 @@ void reorder_texture_pack(recomp::mods::ModContext&) {
     recompui::renderer::trigger_texture_pack_update();
 }
 
+#ifdef __ANDROID__
+int mp_android_main(int argc, char** argv) { // called by SDL_main (android/native/android_glue.cpp)
+#else
 int main(int argc, char** argv) {
+#endif
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--boot") == 0) {
             autoboot = true;
@@ -485,7 +502,7 @@ int main(int argc, char** argv) {
         return EXIT_FAILURE;
     }
 
-#if (defined(__linux__) || defined(_WIN32)) && !defined(__EMSCRIPTEN__)
+#if (defined(__linux__) || defined(_WIN32)) && !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
     // RecompFrontend finds assets/ (and portable.txt) in the working directory, which a desktop launcher or a shell
     // elsewhere doesn't set to the release's folder: when assets/ isn't there, work from the program's own folder.
     // A dev build run from the repo's root keeps the root, which is where assets/ is.
@@ -517,7 +534,7 @@ int main(int argc, char** argv) {
     SDL_setenv("SDL_AUDIODRIVER", "wasapi", false);
 #endif
 
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
     NFD_Init();
 #endif
 
@@ -639,7 +656,7 @@ int main(int argc, char** argv) {
     cfg.threads_callbacks = { .get_game_thread_name = game_thread_name };
     recomp::start(cfg);
 
-#ifndef __EMSCRIPTEN__
+#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
     NFD_Quit();
 #endif
 

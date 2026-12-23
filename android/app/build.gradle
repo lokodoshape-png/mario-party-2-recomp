@@ -1,0 +1,58 @@
+// The app: SDL's Java side from android/deps, the native library built by the repo's CMakeLists.txt, and the program's
+// files (the menus' fonts and icons, the controller mappings) as assets. tools/build_android.sh prepares what it needs.
+plugins {
+    id 'com.android.application'
+}
+
+def repo = rootProject.projectDir.parentFile
+def programVersion = (new File(repo, 'src/main/main.cpp').text =~ /version_string = "([0-9.]+)"/)[0][1]
+def parts = programVersion.split('\\.')*.toInteger()
+
+android {
+    namespace 'io.github.marioparty2recompiled'
+    compileSdk 35
+    ndkVersion '27.1.12297006'
+
+    defaultConfig {
+        applicationId 'io.github.marioparty2recompiled'
+        minSdk 28 // aligned_alloc, which RecompFrontend's SlotMap uses
+        targetSdk 35
+        versionCode parts[0] * 1000000 + parts[1] * 10000 + parts[2] * 10 + 1
+        versionName programVersion + '-android'
+        ndk { abiFilters 'arm64-v8a' }
+        externalNativeBuild {
+            cmake {
+                // Release in a debug APK too: the recompiled code and RT64 are too slow without optimization.
+                arguments '-DANDROID_STL=c++_shared', '-DCMAKE_BUILD_TYPE=Release',
+                    "-DRT64_FILE_TO_C=${new File(repo, 'build/host/file_to_c')}"
+                targets 'MarioParty2Recompiled', 'SDL2'
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path new File(repo, 'CMakeLists.txt')
+            version '3.22.1+'
+        }
+    }
+
+    sourceSets.main {
+        java.srcDir new File(repo, 'android/deps/SDL/android-project/app/src/main/java')
+        assets.srcDir layout.buildDirectory.dir('program')
+    }
+
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    lint { abortOnError false }
+}
+
+def program = tasks.register('programAssets', Sync) {
+    into layout.buildDirectory.dir('program/program')
+    from(new File(repo, 'assets')) { into 'assets' }
+    from new File(repo, 'recompcontrollerdb.txt')
+}
+tasks.named('preBuild') { dependsOn program }

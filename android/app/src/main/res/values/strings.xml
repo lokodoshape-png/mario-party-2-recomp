@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Mario Party 2: Recompiled</string>
+    <string name="install_failed">Couldn\'t install the game\'s files. Is the storage full?</string>
+    <string name="no_picker">This device has no file picker.</string>
+    <string name="read_failed">Couldn\'t read the file.</string>
+    <string name="edit_help">Drag each control to its place. Touch one to size it alone.</string>
+    <string name="edit_smaller">Smaller</string>
+    <string name="edit_larger">Larger</string>
+    <string name="edit_fainter">Fainter</string>
+    <string name="edit_stronger">Stronger</string>
+    <string name="edit_reset">Reset</string>
+    <string name="edit_done">Done</string>
+</resources>

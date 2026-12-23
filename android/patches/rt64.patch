@@ -1,0 +1,372 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b7b0030..3088c7d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -95,7 +95,8 @@ elseif (APPLE)
+         set (SPIRVCROSS "DYLD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/src/contrib/spirv-cross/lib/arm64:$ENV{DYLD_LIBRARY_PATH}" "${PROJECT_SOURCE_DIR}/src/contrib/spirv-cross/bin/arm64/spirv-cross")
+     endif()
+ else()
+-    if (CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
++    # dxc runs on the build machine, which isn't what an Android build is for.
++    if ((ANDROID AND CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "x86_64") OR (NOT ANDROID AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64"))
+         set (DXC "LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/src/contrib/dxc/lib/x64" "${PROJECT_SOURCE_DIR}/src/contrib/dxc/bin/x64/dxc-linux")
+     else()
+         set (DXC "LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/src/contrib/dxc/lib/arm64" "${PROJECT_SOURCE_DIR}/src/contrib/dxc/bin/arm64/dxc-linux")
+@@ -127,10 +128,22 @@ set(ZSTD_LEGACY_SUPPORT OFF)
+ set(ZSTD_BUILD_STATIC ON)
+ set(ZSTD_BUILD_SHARED OFF)
+ 
+-add_subdirectory(src/tools/file_to_c)
++if (ANDROID)
++    # file_to_c runs on the build machine: one built for it (tools/build_android.sh), under the target's name.
++    if (NOT EXISTS "${RT64_FILE_TO_C}")
++        message(FATAL_ERROR "An Android build needs -DRT64_FILE_TO_C=<a file_to_c built for this machine>.")
++    endif()
++    add_executable(file_to_c IMPORTED GLOBAL)
++    set_target_properties(file_to_c PROPERTIES IMPORTED_LOCATION "${RT64_FILE_TO_C}")
++    # zstd's dictionary builder needs qsort_r, which bionic has from API 36 on; RT64 only decompresses.
++    set(ZSTD_BUILD_DICTBUILDER OFF CACHE BOOL "" FORCE)
++    set(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
++else()
++    add_subdirectory(src/tools/file_to_c)
++endif()
+ add_subdirectory(src/contrib/re-spirv)
+ # A browser has no native file dialogs.
+-if (NOT EMSCRIPTEN)
++if (NOT EMSCRIPTEN AND NOT ANDROID)
+     add_subdirectory(src/contrib/nativefiledialog-extended)
+ endif()
+ add_subdirectory(src/contrib/zstd/build/cmake)
+@@ -226,8 +239,26 @@ function(add_dxc_command OUTPUT FILENAME)
+     endif()
+ endfunction()
+ 
++# Adreno 6xx drivers fail to link a compute shader that still calls a function, valid as it is, and the framebuffer
++# ones, built without optimization, do: on Android each compute shader's calls are inlined, and the result validated.
++# From ogdanimal/rt64 (Goemon64Recomp-Android).
++if (ANDROID)
++    file(GLOB RT64_SHADER_TOOLS_DIRS "${ANDROID_NDK}/shader-tools/*")
++    find_program(SPIRV_OPT NAMES spirv-opt HINTS ${RT64_SHADER_TOOLS_DIRS} REQUIRED NO_CMAKE_FIND_ROOT_PATH)
++    find_program(SPIRV_VAL NAMES spirv-val HINTS ${RT64_SHADER_TOOLS_DIRS} REQUIRED NO_CMAKE_FIND_ROOT_PATH)
++endif()
++
+ function(build_shader_spirv_impl TARGETOBJ FILENAME TARGET_NAME OUTNAME)
+-    add_dxc_command(${OUTNAME}.spv ${FILENAME} ${DXC_SPV_OPTS} ${ARGN})
++    if (ANDROID AND RT64_SPIRV_INLINE)
++        add_dxc_command(${OUTNAME}.calls.spv ${FILENAME} ${DXC_SPV_OPTS} ${ARGN})
++        add_custom_command(OUTPUT ${OUTNAME}.spv
++            COMMAND ${SPIRV_OPT} --skip-block-layout --eliminate-dead-branches --merge-return
++                --inline-entry-points-exhaustive --eliminate-dead-functions ${OUTNAME}.calls.spv -o ${OUTNAME}.spv
++            COMMAND ${SPIRV_VAL} --target-env vulkan1.0 --skip-block-layout ${OUTNAME}.spv
++            DEPENDS ${OUTNAME}.calls.spv)
++    else()
++        add_dxc_command(${OUTNAME}.spv ${FILENAME} ${DXC_SPV_OPTS} ${ARGN})
++    endif()
+     add_custom_command(OUTPUT ${OUTNAME}.spirv.c
+         COMMAND file_to_c ${OUTNAME}.spv ${TARGET_NAME}BlobSPIRV ${OUTNAME}.spirv.c ${OUTNAME}.spirv.h
+         DEPENDS ${OUTNAME}.spv file_to_c
+@@ -404,6 +435,7 @@ function(build_vertex_shader_spec_constants TARGETOBJ SHADERNAME)
+ endfunction()
+ 
+ function(build_compute_shader TARGETOBJ SHADERNAME)
++    set(RT64_SPIRV_INLINE TRUE)
+     build_shader(${TARGETOBJ} ${SHADERNAME} "${DXC_CS_OPTS}" ${ARGN})
+ endfunction()
+ 
+@@ -421,6 +453,10 @@ elseif (EMSCRIPTEN)
+     add_compile_options("-sUSE_SDL=2")
+     set(SDL2_LIBRARIES "-sUSE_SDL=2")
+     set(SDL2_INCLUDE_DIRS "${EMSCRIPTEN_SYSROOT}/include/SDL2")
++elseif (ANDROID)
++    # Built from source by the game's CMakeLists.txt, which sets both.
++    set(SDL2_INCLUDE_DIRS "${RT64_ANDROID_SDL2_INCLUDE_DIRS}")
++    set(SDL2_LIBRARIES SDL2)
+ else()
+     find_package(SDL2 REQUIRED)
+ endif()
+@@ -678,15 +714,17 @@ endif()
+ 
+ # Add common libraries.
+ target_link_libraries(rt64 re-spirv)
+-if (NOT EMSCRIPTEN)
++if (NOT EMSCRIPTEN AND NOT ANDROID)
+     target_link_libraries(rt64 nfd)
+ endif()
+ target_link_libraries(rt64 libzstd_static)
+ target_link_libraries(rt64 plume)
+ 
+ # Add tools.
+-add_subdirectory(src/tools/texture_hasher)
+-add_subdirectory(src/tools/texture_packer)
++if (NOT ANDROID)
++    add_subdirectory(src/tools/texture_hasher)
++    add_subdirectory(src/tools/texture_packer)
++endif()
+ 
+ # Add any Apple-specific source files and libraries
+ if (APPLE)
+@@ -784,6 +822,21 @@ if (NOT RT64_WGSL)
+     build_shader_spirv(rt64 "src/shaders/PostBlendDitherNoisePS.hlsl" "${DXC_PS_OPTS}" "src/shaders/PostBlendDitherNoiseSubPSPerDraw.hlsl" "-D SUB_MODE" ${PER_DRAW})
+     build_shader_spirv(rt64 "src/shaders/PostBlendDitherNoisePS.hlsl" "${DXC_PS_OPTS}" "src/shaders/PostBlendDitherNoiseSubNegativePSPerDraw.hlsl" "-D SUB_MODE" "-D NEGATIVE_MODE" ${PER_DRAW})
+     build_shader_spirv(rt64 "src/shaders/DebugPS.hlsl" "${DXC_PS_OPTS}" "src/shaders/DebugPSPerDraw.hlsl" ${PER_DRAW})
++    # No Mali GPU has dual-source blending: on Android RasterPS also comes with one output, as WebGPU's does.
++    if (ANDROID)
++        foreach (SETS "" "PerDraw")
++            set(SETS_OPT "-D SINGLE_SOURCE_BLENDING")
++            if (SETS)
++                list(APPEND SETS_OPT ${PER_DRAW})
++            endif()
++            build_shader_spirv(rt64 "src/shaders/RasterPS.hlsl" "${DXC_PS_OPTS}" "src/shaders/RasterPSDynamicSingle${SETS}.hlsl" "-D DYNAMIC_RENDER_PARAMS" ${SETS_OPT})
++            build_shader_spirv(rt64 "src/shaders/RasterPS.hlsl" "${DXC_PS_OPTS}" "src/shaders/RasterPSDynamicMSSingle${SETS}.hlsl" "-D DYNAMIC_RENDER_PARAMS" "-D MULTISAMPLING" ${SETS_OPT})
++            build_shader_spirv(rt64 "src/shaders/RasterPS.hlsl" "${DXC_PS_OPTS}" "src/shaders/RasterPSSpecConstantSingle${SETS}.hlsl" "-D SPEC_CONSTANT_RENDER_PARAMS" ${SETS_OPT})
++            build_shader_spirv(rt64 "src/shaders/RasterPS.hlsl" "${DXC_PS_OPTS}" "src/shaders/RasterPSSpecConstantMSSingle${SETS}.hlsl" "-D SPEC_CONSTANT_RENDER_PARAMS" "-D MULTISAMPLING" ${SETS_OPT})
++            build_shader_spirv(rt64 "src/shaders/RasterPS.hlsl" "${DXC_PS_OPTS}" "src/shaders/RasterPSSpecConstantFlatSingle${SETS}.hlsl" "-D SPEC_CONSTANT_RENDER_PARAMS" "-D VERTEX_FLAT_COLOR" ${SETS_OPT})
++            build_shader_spirv(rt64 "src/shaders/RasterPS.hlsl" "${DXC_PS_OPTS}" "src/shaders/RasterPSSpecConstantFlatMSSingle${SETS}.hlsl" "-D SPEC_CONSTANT_RENDER_PARAMS" "-D VERTEX_FLAT_COLOR" "-D MULTISAMPLING" ${SETS_OPT})
++        endforeach()
++    endif()
+ endif()
+ 
+ # Prebuilt shaders for WebGPU. A game that sets RT64_PREBUILT_SHADER_LIST to a list of the shader descriptions it uses
+diff --git a/src/gui/rt64_file_dialog.cpp b/src/gui/rt64_file_dialog.cpp
+index ed1138c..28da020 100644
+--- a/src/gui/rt64_file_dialog.cpp
++++ b/src/gui/rt64_file_dialog.cpp
+@@ -6,9 +6,9 @@
+ 
+ #include <cassert>
+ 
+-#if defined(__EMSCRIPTEN__)
++#if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
+ namespace RT64 {
+-    // A page has no file dialogs of its own: every one is cancelled.
++    // A page, or an Android app, has no file dialogs of its own: every one is cancelled.
+ 
+     std::atomic<bool> FileDialog::isOpen = false;
+ 
+diff --git a/src/hle/rt64_application_window.cpp b/src/hle/rt64_application_window.cpp
+index 75800e1..3f30308 100755
+--- a/src/hle/rt64_application_window.cpp
++++ b/src/hle/rt64_application_window.cpp
+@@ -11,6 +11,8 @@
+ #if defined(_WIN32)
+ #   include <Windows.h>
+ #   include <ShellScalingAPI.h>
++#elif defined(__ANDROID__)
++#   include <android/native_window.h>
+ #elif defined(__linux__)
+ #   define Status int
+ #   if !defined(RT64_SDL_WINDOW_VULKAN)
+@@ -107,9 +109,7 @@ namespace RT64 {
+         bounds.top = rect.top;
+         bounds.width = rect.right - rect.left;
+         bounds.height = rect.bottom - rect.top;
+-#   elif defined(__ANDROID__)
+-        static_assert(false && "Android unimplemented");
+-#   elif defined(__linux__) || defined(__APPLE__)
++#   elif defined(__ANDROID__) || defined(__linux__) || defined(__APPLE__)
+         if (SDL_VideoInit(nullptr) != 0) {
+             printf("Failed to init SDL2 video: %s\n", SDL_GetError());
+             assert(false && "Failed to init SDL2 video");
+@@ -149,10 +149,12 @@ namespace RT64 {
+         SDL_GetWindowWMInfo(sdlWindow, &wmInfo);
+ #   if defined(_WIN32)
+         windowHandle = wmInfo.info.win.window;
++#   elif defined(__ANDROID__)
++        // Plume creates the Vulkan surface directly from the ANativeWindow via
++        // vkCreateAndroidSurfaceKHR, so RenderWindow is an ANativeWindow*.
++        windowHandle = wmInfo.info.android.window;
+ #   elif defined(RT64_SDL_WINDOW_VULKAN)
+         windowHandle = sdlWindow;
+-#   elif defined(__ANDROID__)
+-        static_assert(false && "Android unimplemented");
+ #   elif defined(__linux__)
+         windowHandle.display = wmInfo.info.x11.display;
+         windowHandle.window = wmInfo.info.x11.window;
+@@ -234,6 +236,9 @@ namespace RT64 {
+         fullScreen = newFullScreen;
+ #   elif defined(__APPLE__)
+         windowWrapper->toggleFullscreen();
++#   elif defined(__ANDROID__)
++        // Android apps are always fullscreen; nothing to toggle.
++        fullScreen = newFullScreen;
+ #   elif defined(RT64_SDL_WINDOW_VULKAN)
+         if (newFullScreen) {
+             SDL_SetWindowFullscreen(windowHandle, SDL_WINDOW_FULLSCREEN_DESKTOP);
+@@ -303,6 +308,18 @@ namespace RT64 {
+         }
+ 
+         refreshRate = displayMode.refresh_rate;
++#   elif defined(__ANDROID__)
++        // On Android the surface is an ANativeWindow, not an SDL_Window handle,
++        // so query the refresh rate through the SDL window kept in sdlWindow.
++        int displayIndex = (sdlWindow != nullptr) ? SDL_GetWindowDisplayIndex(sdlWindow) : 0;
++        if (displayIndex < 0) {
++            displayIndex = 0;
++        }
++
++        SDL_DisplayMode displayMode = {};
++        if (SDL_GetCurrentDisplayMode(displayIndex, &displayMode) == 0) {
++            refreshRate = displayMode.refresh_rate;
++        }
+ #   elif defined(__linux__)
+         // Sourced from: https://stackoverflow.com/a/66865623
+         XRRScreenResources *screenResources = XRRGetScreenResources(windowHandle.display, windowHandle.window);
+@@ -356,6 +373,9 @@ namespace RT64 {
+         GetWindowRect(windowHandle, &rect);
+         newWindowLeft = rect.left;
+         newWindowTop = rect.top;
++#   elif defined(__ANDROID__)
++        // The Android surface is fullscreen and never moves.
++        return false;
+ #   elif defined(RT64_SDL_WINDOW_VULKAN)
+         SDL_GetWindowPosition(windowHandle, &newWindowLeft, &newWindowTop);
+ #   elif defined(__linux__)
+diff --git a/src/hle/rt64_present_queue.cpp b/src/hle/rt64_present_queue.cpp
+index 59081b5..046874d 100644
+--- a/src/hle/rt64_present_queue.cpp
++++ b/src/hle/rt64_present_queue.cpp
+@@ -1199,6 +1199,12 @@ namespace RT64 {
+ 
+                 skipPresent = newerQueued || ext.swapChain->isEmpty();
+ 
++#           if defined(__ANDROID__)
++                // A swap chain whose surface went away with the app keeps its old handle, so it isn't empty, but its
++                // image views are gone.
++                skipPresent = skipPresent || !swapChainValid;
++#           endif
++
+ #           if defined(__EMSCRIPTEN__)
+                 // A hidden page shows nothing, and in Chrome a present's wait could hold this thread for seconds there
+                 // (plume's isHidden()), and the game behind it, whose sound broke up. So it presents nothing until shown.
+diff --git a/src/render/rt64_framebuffer_renderer.cpp b/src/render/rt64_framebuffer_renderer.cpp
+index 34162e2..c175bb2 100644
+--- a/src/render/rt64_framebuffer_renderer.cpp
++++ b/src/render/rt64_framebuffer_renderer.cpp
+@@ -350,7 +350,18 @@ namespace RT64 {
+         
+         const bool createSet = !usePerDrawTextures && ((descTextureSet == nullptr) || (descTextureSet->textureCacheSize < (textureCacheSize + 1)));
+         if (createSet) {
+-            descTextureSet = std::make_unique<FramebufferRendererDescriptorTextureSet>(worker->device, ((textureCacheSize + 1) * 3) / 2);
++#       if defined(__ANDROID__)
++            // Adreno's frozen driver sizes a VARIABLE_DESCRIPTOR_COUNT descriptor pool by the
++            // binding's full declared count (UpperRange), not the smaller variable count requested,
++            // so every geometric-growth recreation would allocate a full UpperRange UPDATE_AFTER_BIND
++            // pool and re-write the whole texture cache -- a per-scene-load hitch. Allocate the set
++            // once at full UpperRange capacity so it never regrows; per-frame writes below are still
++            // bounded by the real texture count, so unused slots cost nothing.
++            const uint32_t textureSetCapacity = FramebufferRendererDescriptorTextureSet::UpperRange;
++#       else
++            const uint32_t textureSetCapacity = ((textureCacheSize + 1) * 3) / 2;
++#       endif
++            descTextureSet = std::make_unique<FramebufferRendererDescriptorTextureSet>(worker->device, textureSetCapacity);
+         }
+ 
+         if (!usePerDrawTextures && (createSet || (descriptorTextureReplacementMapEnabled != textureCacheReplacementMapEnabled))) {
+diff --git a/src/render/rt64_raster_shader.cpp b/src/render/rt64_raster_shader.cpp
+index 055b361..fb81063 100644
+--- a/src/render/rt64_raster_shader.cpp
++++ b/src/render/rt64_raster_shader.cpp
+@@ -47,6 +47,25 @@
+ #   include "shaders/PostBlendDitherNoiseSubPSPerDraw.hlsl.spirv.h"
+ #   include "shaders/PostBlendDitherNoiseSubNegativePSPerDraw.hlsl.spirv.h"
+ #endif
++#if defined(__ANDROID__)
++#   include "shaders/RasterPSDynamicSingle.hlsl.spirv.h"
++#   include "shaders/RasterPSDynamicSinglePerDraw.hlsl.spirv.h"
++#   include "shaders/RasterPSDynamicMSSingle.hlsl.spirv.h"
++#   include "shaders/RasterPSDynamicMSSinglePerDraw.hlsl.spirv.h"
++#   include "shaders/RasterPSSpecConstantSingle.hlsl.spirv.h"
++#   include "shaders/RasterPSSpecConstantSinglePerDraw.hlsl.spirv.h"
++#   include "shaders/RasterPSSpecConstantMSSingle.hlsl.spirv.h"
++#   include "shaders/RasterPSSpecConstantMSSinglePerDraw.hlsl.spirv.h"
++#   include "shaders/RasterPSSpecConstantFlatSingle.hlsl.spirv.h"
++#   include "shaders/RasterPSSpecConstantFlatSinglePerDraw.hlsl.spirv.h"
++#   include "shaders/RasterPSSpecConstantFlatMSSingle.hlsl.spirv.h"
++#   include "shaders/RasterPSSpecConstantFlatMSSinglePerDraw.hlsl.spirv.h"
++// RasterPS as the device blends: with one output where it has no dual-source blending, which no Mali GPU has.
++#   define RT64_RASTER_PS_SPIRV(NAME, CAPABILITIES)\
++        ((CAPABILITIES).dualSourceBlending ? RT64_TEXTURE_SETS_SPIRV(NAME, CAPABILITIES) : RT64_TEXTURE_SETS_SPIRV(NAME##Single, CAPABILITIES))
++#else
++#   define RT64_RASTER_PS_SPIRV(NAME, CAPABILITIES) RT64_TEXTURE_SETS_SPIRV(NAME, CAPABILITIES)
++#endif
+ #ifdef _WIN32
+ #   include "shaders/RasterPSLibrary.hlsl.dxil.h"
+ #   include "shaders/RasterPSLibraryMS.hlsl.dxil.h"
+@@ -105,10 +124,10 @@ namespace RT64 {
+ 
+         parse(rasterVS, RT64_TEXTURE_SETS_SPIRV(RasterVSSpecConstant, capabilities));
+         parse(rasterVSFlat, RT64_TEXTURE_SETS_SPIRV(RasterVSSpecConstantFlat, capabilities));
+-        parse(rasterPS, RT64_TEXTURE_SETS_SPIRV(RasterPSSpecConstant, capabilities));
+-        parse(rasterPSMS, RT64_TEXTURE_SETS_SPIRV(RasterPSSpecConstantMS, capabilities));
+-        parse(rasterPSFlat, RT64_TEXTURE_SETS_SPIRV(RasterPSSpecConstantFlat, capabilities));
+-        parse(rasterPSFlatMS, RT64_TEXTURE_SETS_SPIRV(RasterPSSpecConstantFlatMS, capabilities));
++        parse(rasterPS, RT64_RASTER_PS_SPIRV(RasterPSSpecConstant, capabilities));
++        parse(rasterPSMS, RT64_RASTER_PS_SPIRV(RasterPSSpecConstantMS, capabilities));
++        parse(rasterPSFlat, RT64_RASTER_PS_SPIRV(RasterPSSpecConstantFlat, capabilities));
++        parse(rasterPSFlatMS, RT64_RASTER_PS_SPIRV(RasterPSSpecConstantFlatMS, capabilities));
+         assert(!rasterVS.empty());
+         assert(!rasterVSFlat.empty());
+         assert(!rasterPS.empty());
+@@ -608,7 +627,7 @@ namespace RT64 {
+         case RenderShaderFormat::SPIRV: {
+             const RenderDeviceCapabilities &capabilities = device->getCapabilities();
+             const SPIRVBlob VS = RT64_TEXTURE_SETS_SPIRV(RasterVSDynamic, capabilities);
+-            const SPIRVBlob PS = useMSAA ? RT64_TEXTURE_SETS_SPIRV(RasterPSDynamicMS, capabilities) : RT64_TEXTURE_SETS_SPIRV(RasterPSDynamic, capabilities);
++            const SPIRVBlob PS = useMSAA ? RT64_RASTER_PS_SPIRV(RasterPSDynamicMS, capabilities) : RT64_RASTER_PS_SPIRV(RasterPSDynamic, capabilities);
+             VSBlob = VS.data;
+             PSBlob = PS.data;
+             VSBlobSize = uint32_t(VS.size);
+diff --git a/src/shaders/FbCommon.hlsli b/src/shaders/FbCommon.hlsli
+index 973ee67..d40e585 100644
+--- a/src/shaders/FbCommon.hlsli
++++ b/src/shaders/FbCommon.hlsli
+@@ -8,7 +8,17 @@
+ #include "Formats.hlsli"
+ 
+ uint EndianSwapUINT16(uint i) {
+-    return ((i << 8) & 0xFF00) | ((i >> 8) & 0xFF);
++    // Adreno 6xx compatibility: the Qualcomm Vulkan compiler (driver 0746, frozen
++    // 2023) fails to link a compute shader containing the OR-of-two-shifted-and-
++    // -masked pattern `((i << 8) & 0xFF00) | ((i >> 8) & 0xFF)` ("Failed to link
++    // shaders" / VK_ERROR_UNKNOWN from vkCreateComputePipelines), even though the
++    // SPIR-V is valid and links on desktop drivers. Masking a single time after
++    // the OR lowers cleanly. The input is pre-masked to 16 bits first so this stays
++    // bit-for-bit equivalent to the original for arbitrary input (the plain
++    // `(i << 8 | i >> 8) & 0xFFFF` would leak input bits 16-23 through the i >> 8
++    // term). FloatToDepth16, the only caller, already produces a <= 16-bit value.
++    i &= 0xFFFFu;
++    return (i << 8 | i >> 8) & 0xFFFFu;
+ }
+ 
+ // This endian swapping function generates a DXC-LLVM code generation bug when optimizations are enabled. All files that include this 
+diff --git a/src/shaders/RasterPS.hlsl b/src/shaders/RasterPS.hlsl
+index 512e54d..efd8181 100644
+--- a/src/shaders/RasterPS.hlsl
++++ b/src/shaders/RasterPS.hlsl
+@@ -449,7 +449,7 @@ LIBRARY_EXPORT bool RasterPS(const RenderParams rp, float4 vertexPosition, float
+         resultColor.a = resultCvg;
+     }
+     
+-#if defined(WEBGPU) && !defined(DUAL_SOURCE_BLENDING)
++#if (defined(WEBGPU) && !defined(DUAL_SOURCE_BLENDING)) || defined(SINGLE_SOURCE_BLENDING)
+     // Without dual-source blending, which WebGPU leaves optional, an alpha-blended draw blends by the alpha of its one
+     // output, so the blend factor takes the coverage's place there.
+     if (alphaBlend) {
+@@ -496,7 +496,7 @@ void PSMain(
+ #if defined(DYNAMIC_RENDER_PARAMS)
+     , bool isFrontFace : SV_IsFrontFace
+ #endif
+-#if defined(WEBGPU) && !defined(DUAL_SOURCE_BLENDING)
++#if (defined(WEBGPU) && !defined(DUAL_SOURCE_BLENDING)) || defined(SINGLE_SOURCE_BLENDING)
+     , [[vk::location(0)]] out float4 pixelColor : SV_TARGET0
+ #else
+     , [[vk::location(0)]] [[vk::index(0)]] out float4 pixelColor : SV_TARGET0
+@@ -527,7 +527,7 @@ void PSMain(
+ #if defined(DECAL_DEPTH_BOUNDS)
+     pixelDepth = decalDepth;
+ #endif
+-#if !defined(WEBGPU) || defined(DUAL_SOURCE_BLENDING)
++#if (!defined(WEBGPU) || defined(DUAL_SOURCE_BLENDING)) && !defined(SINGLE_SOURCE_BLENDING)
+     pixelAlpha = resultAlpha;
+ #endif
+ }

@@ -32,3 +32,11 @@ __pycache__/
 /mods/
 /*.log
 /*.bak
+
+# The Android app's build (tools/build_android.sh)
+/android/deps/
+/android/.gradle/
+/android/app/build/
+/android/app/.cxx/
+/android/build/
+/android/local.properties

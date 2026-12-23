@@ -23,6 +23,7 @@ This repo is the game: its recompilation, the patches over it, the desktop build
   `RecompFrontend` at the commits N64Recomp-browser's web forks are built on, and `N64Recomp-browser` at a release
   tag. The web support every recomp's page shares is developed and documented there; `tools/build_n64recomp.sh` and
   `CMakeLists.txt` apply its `patches/` to the other three.
+- `android/`: the Android app (`docs/android.md`), with its changes to `lib/` in `android/patches`.
 - `docs/processes.md`: what is this game's in the engine's process scheduler, whose code and how it runs on threads
   are `lib/mario-party-engine`'s. `docs/web.md`: the web page, its shader list (`src/rt64_shaders.txt`, recorded by
   `tools/shader_plan.json`) and the survey (`patches/survey.c`, `src/game/survey.cpp`, `tools/survey.js`) that takes a
