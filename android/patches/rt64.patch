@@ -1,18 +1,26 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index b7b0030..3088c7d 100644
+index b7b0030..6f938a7 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -95,7 +95,8 @@ elseif (APPLE)
+@@ -14,6 +14,7 @@ option(RT64_STATIC "Build RT64 as a static library" OFF)
+ option(RT64_WGSL "Compile the shaders to WGSL for WebGPU, in place of DXIL, SPIR-V and Metal (always on with Emscripten)" OFF)
+ option(RT64_SDL_WINDOW_VULKAN "Build RT64 to expect an SDL Window outside of Windows" OFF)
+ option(RT64_PER_DRAW_TEXTURES "Bind textures per draw on every device, as devices without descriptor indexing (WebGPU) need; to test that path" OFF)
++option(RT64_SINGLE_SOURCE_BLENDING "Blend with one shader output on every Vulkan device, as those without dual-source blending (Mali) do on Android; to test that path" OFF)
+ option(RT64_PACKED_RSP_INPUTS "Gather the RSP compute shaders' inputs into one buffer on every device, as WebGPU's 8 storage buffers per stage need; to test that path" OFF)
+ option(RT64_FLIPPED_RECT_HIGH_RES "Sample a high-res replacement on a rect drawn backwards on the texel the RDP picks, not one native pixel behind it (always on with Emscripten)" OFF)
+ option(RT64_UNEVEN_FRAME_RATES "Interpolate a game whose last frames took an uneven number of VIs (the slowest at most twice the fastest) at the rate of the fastest, not leave it uninterpolated (always on with Emscripten)" OFF)
+@@ -95,7 +96,8 @@ elseif (APPLE)
          set (SPIRVCROSS "DYLD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/src/contrib/spirv-cross/lib/arm64:$ENV{DYLD_LIBRARY_PATH}" "${PROJECT_SOURCE_DIR}/src/contrib/spirv-cross/bin/arm64/spirv-cross")
      endif()
  else()
 -    if (CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
-+    # dxc runs on the build machine, which isn't what an Android build is for.
-+    if ((ANDROID AND CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "x86_64") OR (NOT ANDROID AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64"))
++    # dxc runs on the build machine, which a cross build (Android) is not for.
++    if (CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "x86_64")
          set (DXC "LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/src/contrib/dxc/lib/x64" "${PROJECT_SOURCE_DIR}/src/contrib/dxc/bin/x64/dxc-linux")
      else()
          set (DXC "LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/src/contrib/dxc/lib/arm64" "${PROJECT_SOURCE_DIR}/src/contrib/dxc/bin/arm64/dxc-linux")
-@@ -127,10 +128,22 @@ set(ZSTD_LEGACY_SUPPORT OFF)
+@@ -127,10 +129,22 @@ set(ZSTD_LEGACY_SUPPORT OFF)
  set(ZSTD_BUILD_STATIC ON)
  set(ZSTD_BUILD_SHARED OFF)
  
@@ -37,7 +45,7 @@ index b7b0030..3088c7d 100644
      add_subdirectory(src/contrib/nativefiledialog-extended)
  endif()
  add_subdirectory(src/contrib/zstd/build/cmake)
-@@ -226,8 +239,26 @@ function(add_dxc_command OUTPUT FILENAME)
+@@ -226,8 +240,26 @@ function(add_dxc_command OUTPUT FILENAME)
      endif()
  endfunction()
  
@@ -65,7 +73,7 @@ index b7b0030..3088c7d 100644
      add_custom_command(OUTPUT ${OUTNAME}.spirv.c
          COMMAND file_to_c ${OUTNAME}.spv ${TARGET_NAME}BlobSPIRV ${OUTNAME}.spirv.c ${OUTNAME}.spirv.h
          DEPENDS ${OUTNAME}.spv file_to_c
-@@ -404,6 +435,7 @@ function(build_vertex_shader_spec_constants TARGETOBJ SHADERNAME)
+@@ -404,6 +436,7 @@ function(build_vertex_shader_spec_constants TARGETOBJ SHADERNAME)
  endfunction()
  
  function(build_compute_shader TARGETOBJ SHADERNAME)
@@ -73,7 +81,7 @@ index b7b0030..3088c7d 100644
      build_shader(${TARGETOBJ} ${SHADERNAME} "${DXC_CS_OPTS}" ${ARGN})
  endfunction()
  
-@@ -421,6 +453,10 @@ elseif (EMSCRIPTEN)
+@@ -421,6 +454,10 @@ elseif (EMSCRIPTEN)
      add_compile_options("-sUSE_SDL=2")
      set(SDL2_LIBRARIES "-sUSE_SDL=2")
      set(SDL2_INCLUDE_DIRS "${EMSCRIPTEN_SYSROOT}/include/SDL2")
@@ -84,7 +92,7 @@ index b7b0030..3088c7d 100644
  else()
      find_package(SDL2 REQUIRED)
  endif()
-@@ -678,15 +714,17 @@ endif()
+@@ -678,15 +715,17 @@ endif()
  
  # Add common libraries.
  target_link_libraries(rt64 re-spirv)
@@ -105,12 +113,16 @@ index b7b0030..3088c7d 100644
  
  # Add any Apple-specific source files and libraries
  if (APPLE)
-@@ -784,6 +822,21 @@ if (NOT RT64_WGSL)
+@@ -784,6 +823,25 @@ if (NOT RT64_WGSL)
      build_shader_spirv(rt64 "src/shaders/PostBlendDitherNoisePS.hlsl" "${DXC_PS_OPTS}" "src/shaders/PostBlendDitherNoiseSubPSPerDraw.hlsl" "-D SUB_MODE" ${PER_DRAW})
      build_shader_spirv(rt64 "src/shaders/PostBlendDitherNoisePS.hlsl" "${DXC_PS_OPTS}" "src/shaders/PostBlendDitherNoiseSubNegativePSPerDraw.hlsl" "-D SUB_MODE" "-D NEGATIVE_MODE" ${PER_DRAW})
      build_shader_spirv(rt64 "src/shaders/DebugPS.hlsl" "${DXC_PS_OPTS}" "src/shaders/DebugPSPerDraw.hlsl" ${PER_DRAW})
 +    # No Mali GPU has dual-source blending: on Android RasterPS also comes with one output, as WebGPU's does.
-+    if (ANDROID)
++    if (RT64_SINGLE_SOURCE_BLENDING)
++        target_compile_definitions(rt64 PRIVATE RT64_SINGLE_SOURCE_BLENDING=1)
++        target_compile_definitions(plume PRIVATE PLUME_NO_DUAL_SOURCE_BLENDING=1)
++    endif()
++    if (ANDROID OR RT64_SINGLE_SOURCE_BLENDING)
 +        foreach (SETS "" "PerDraw")
 +            set(SETS_OPT "-D SINGLE_SOURCE_BLENDING")
 +            if (SETS)
@@ -263,14 +275,14 @@ index 34162e2..c175bb2 100644
  
          if (!usePerDrawTextures && (createSet || (descriptorTextureReplacementMapEnabled != textureCacheReplacementMapEnabled))) {
 diff --git a/src/render/rt64_raster_shader.cpp b/src/render/rt64_raster_shader.cpp
-index 055b361..fb81063 100644
+index 055b361..c13f3ac 100644
 --- a/src/render/rt64_raster_shader.cpp
 +++ b/src/render/rt64_raster_shader.cpp
 @@ -47,6 +47,25 @@
  #   include "shaders/PostBlendDitherNoiseSubPSPerDraw.hlsl.spirv.h"
  #   include "shaders/PostBlendDitherNoiseSubNegativePSPerDraw.hlsl.spirv.h"
  #endif
-+#if defined(__ANDROID__)
++#if defined(__ANDROID__) || RT64_SINGLE_SOURCE_BLENDING
 +#   include "shaders/RasterPSDynamicSingle.hlsl.spirv.h"
 +#   include "shaders/RasterPSDynamicSinglePerDraw.hlsl.spirv.h"
 +#   include "shaders/RasterPSDynamicMSSingle.hlsl.spirv.h"

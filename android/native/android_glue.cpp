@@ -123,7 +123,7 @@ std::condition_variable pick_done;
 bool pick_answered = false;
 std::list<std::filesystem::path> picked;
 
-// stdout and stderr go nowhere in an app: to the log, a line at a time.
+// stdout and stderr go nowhere in an app: to Android's log, a line at a time, and to a file.
 void log_output() {
     static int fds[2];
     if (pipe(fds) != 0) {
@@ -135,9 +135,14 @@ void log_output() {
     dup2(fds[1], STDERR_FILENO);
     std::thread([]() {
         std::string line;
+        FILE* file = getenv("MP_LOG") != nullptr ? fopen(getenv("MP_LOG"), "w") : nullptr; // GameActivity's shareLog()
         char buf[512];
         ssize_t n;
         while ((n = read(fds[0], buf, sizeof(buf))) > 0) {
+            if (file != nullptr) {
+                fwrite(buf, 1, n, file);
+                fflush(file);
+            }
             for (ssize_t i = 0; i < n; i++) {
                 if (buf[i] == '\n' || line.size() > 900) {
                     __android_log_write(ANDROID_LOG_INFO, "MarioParty2", line.c_str());

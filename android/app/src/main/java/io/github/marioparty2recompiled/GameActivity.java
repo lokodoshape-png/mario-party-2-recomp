@@ -4,10 +4,12 @@ import android.app.Activity;
 import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ActivityInfo;
 import android.content.res.AssetManager;
 import android.database.Cursor;
 import android.hardware.input.InputManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -19,6 +21,8 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.Toast;
 
@@ -29,6 +33,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 
 /** The game: SDL's activity with the touch overlay on top, and Android's document picker for its file dialogs. */
@@ -50,6 +56,7 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TouchOverlay overlay;
     private boolean picking = false;
+    private int ticks = 0;
 
     @Override
     protected String[] getLibraries() {
@@ -64,6 +71,7 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
             // RecompFrontend keeps the ROM, the saves, the settings and the mods in APP_FOLDER_PATH's folder.
             Os.setenv("APP_FOLDER_PATH", getFilesDir().getAbsolutePath(), true);
             Os.setenv("MP_PROGRAM_DIR", program.getAbsolutePath(), true);
+            Os.setenv("MP_LOG", logFile().getAbsolutePath(), true);
             Os.setenv("HOME", getFilesDir().getAbsolutePath(), true);
         } catch (IOException | ErrnoException e) {
             Log.e(TAG, "Couldn't install the program's files", e);
@@ -96,10 +104,29 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
         }
     }
 
+    // SDL asks for every orientation for a window that can be resized, as the game's is; the game is played in landscape.
+    @Override
+    public void setOrientationBis(int w, int h, boolean resizable, String hint) {
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+    }
+
     @Override
     public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (focused) {
+            hideBars();
+        }
+    }
+
+    private void hideBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                controller.hide(WindowInsets.Type.systemBars());
+            }
+        } else {
             getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
                 | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
@@ -111,6 +138,13 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
         @Override
         public void run() {
             overlay.setState(nativeState());
+            // SDL or Android can bring the bars back.
+            if (Build.VERSION.SDK_INT >= 30 && ++ticks % 20 == 0 && hasWindowFocus()) {
+                WindowInsets insets = getWindow().getDecorView().getRootWindowInsets();
+                if (insets != null && insets.isVisible(WindowInsets.Type.systemBars())) {
+                    hideBars();
+                }
+            }
             handler.postDelayed(this, 50);
         }
     };
@@ -126,6 +160,30 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
             return true;
         }
         return super.dispatchKeyEvent(event);
+    }
+
+    private File logFile() {
+        return new File(getFilesDir(), "log.txt");
+    }
+
+    // What the native side printed since the app started, to whoever the player picks: there is no other way to it on a
+    // phone.
+    void shareLog() {
+        String log;
+        try (RandomAccessFile file = new RandomAccessFile(logFile(), "r")) {
+            long length = Math.min(file.length(), 60000);
+            file.seek(file.length() - length);
+            byte[] bytes = new byte[(int) length];
+            file.readFully(bytes);
+            log = new String(bytes, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            log = e.toString();
+        }
+        Intent intent = new Intent(Intent.ACTION_SEND);
+        intent.setType("text/plain");
+        intent.putExtra(Intent.EXTRA_TEXT, BuildConfig.VERSION_NAME + ", " + Build.MANUFACTURER + " " + Build.MODEL
+            + ", Android " + Build.VERSION.RELEASE + "\n" + log);
+        startActivity(Intent.createChooser(intent, getString(R.string.edit_log)));
     }
 
     // With a gamepad connected the touch pad goes, and its player with it: the gamepad is player 1's.

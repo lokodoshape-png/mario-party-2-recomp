@@ -14,10 +14,40 @@ index c855cde..fa81489 100644
  
          // Only valid if displayTiming is enabled in capabilities.
 diff --git a/plume_vulkan.cpp b/plume_vulkan.cpp
-index e1c81e8..d9c90d2 100644
+index e1c81e8..69b688b 100644
 --- a/plume_vulkan.cpp
 +++ b/plume_vulkan.cpp
-@@ -1394,9 +1394,20 @@ namespace plume {
+@@ -854,6 +854,8 @@ namespace plume {
+         case RenderHeapType::UPLOAD:
+             bufferInfo.usage |= VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
+             createInfo.flags |= VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
++            // Some keep these mapped and never unmap them, which is where the others are flushed. Every device has such memory.
++            createInfo.requiredFlags |= VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+             break;
+         case RenderHeapType::READBACK:
+             bufferInfo.usage |= VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+@@ -913,10 +915,20 @@ namespace plume {
+             return nullptr;
+         }
+ 
++        // The other way round (unmap()): what the GPU wrote.
++        if (desc.heapType == RenderHeapType::READBACK) {
++            vmaInvalidateAllocation(device->allocator, allocation, 0, VK_WHOLE_SIZE);
++        }
++
+         return data;
+     }
+ 
+     void VulkanBuffer::unmap(uint32_t subresource, const RenderRange *writtenRange) {
++        // Memory a phone's GPU shares with the CPU can be cached and not coherent, where what was written reaches the
++        // GPU only once flushed. On coherent memory this does nothing.
++        if (desc.heapType != RenderHeapType::READBACK) {
++            vmaFlushAllocation(device->allocator, allocation, 0, VK_WHOLE_SIZE);
++        }
+         vmaUnmapMemory(device->allocator, allocation);
+     }
+ 
+@@ -1394,9 +1406,20 @@ namespace plume {
          pipelineInfo.layout = pipelineLayout->vk;
          pipelineInfo.stage = stageInfo;
  
@@ -39,7 +69,7 @@ index e1c81e8..d9c90d2 100644
              return;
          }
      }
-@@ -1935,7 +1946,17 @@ namespace plume {
+@@ -1935,7 +1958,17 @@ namespace plume {
  
          VkResult res = vkAllocateDescriptorSets(device->vk, &allocateInfo, &vk);
          if (res != VK_SUCCESS) {
@@ -58,7 +88,7 @@ index e1c81e8..d9c90d2 100644
              return;
          }
      }
-@@ -2023,6 +2044,13 @@ namespace plume {
+@@ -2023,6 +2056,13 @@ namespace plume {
      }
  
      void VulkanDescriptorSet::setDescriptor(uint32_t descriptorIndex, const VkDescriptorBufferInfo *bufferInfo, const VkDescriptorImageInfo *imageInfo, const VkBufferView *texelBufferView, void *pNext) {
@@ -72,7 +102,7 @@ index e1c81e8..d9c90d2 100644
          assert(descriptorIndex < setLayout->descriptorBindingIndices.size());
  
          const uint32_t indexBase = setLayout->descriptorIndexBases[descriptorIndex];
-@@ -2084,6 +2112,21 @@ namespace plume {
+@@ -2084,6 +2124,21 @@ namespace plume {
          this->commandQueue = commandQueue;
          this->desc = desc;
  
@@ -94,7 +124,7 @@ index e1c81e8..d9c90d2 100644
          VkResult res;
  
  #   ifdef _WIN64
-@@ -2208,6 +2251,13 @@ namespace plume {
+@@ -2208,6 +2263,13 @@ namespace plume {
              }
          }
  
@@ -108,7 +138,7 @@ index e1c81e8..d9c90d2 100644
          if (compatibleSurfaceFormats.empty()) {
              fprintf(stderr, "No compatible surface formats were found.\n");
              return;
-@@ -2253,6 +2303,19 @@ namespace plume {
+@@ -2253,6 +2315,19 @@ namespace plume {
              vkDestroySurfaceKHR(renderInterface->instance, surface, nullptr);
          }
  
@@ -128,7 +158,7 @@ index e1c81e8..d9c90d2 100644
          // Remove tracking from the parent command queue.
          commandQueue->swapChains.erase(this);
      }
-@@ -2317,6 +2380,17 @@ namespace plume {
+@@ -2317,6 +2392,17 @@ namespace plume {
      }
  
      bool VulkanSwapChain::resize() {
@@ -146,7 +176,7 @@ index e1c81e8..d9c90d2 100644
          getWindowSize(width, height);
  
          // Don't recreate the swap chain at all if the window doesn't have a valid size.
-@@ -2449,6 +2523,119 @@ namespace plume {
+@@ -2449,6 +2535,119 @@ namespace plume {
          return desc.renderWindow;
      }
  
@@ -266,7 +296,7 @@ index e1c81e8..d9c90d2 100644
      bool VulkanSwapChain::isEmpty() const {
          return (vk == VK_NULL_HANDLE) || (width == 0) || (height == 0);
      }
-@@ -2954,6 +3141,16 @@ namespace plume {
+@@ -2954,6 +3153,16 @@ namespace plume {
          switch (interfacePipeline->type) {
          case VulkanPipeline::Type::Compute: {
              const VulkanComputePipeline *computePipeline = static_cast<const VulkanComputePipeline *>(interfacePipeline);
@@ -283,7 +313,7 @@ index e1c81e8..d9c90d2 100644
              vkCmdBindPipeline(vk, VK_PIPELINE_BIND_POINT_COMPUTE, computePipeline->vk);
              break;
          }
-@@ -3544,6 +3741,12 @@ namespace plume {
+@@ -3544,6 +3753,12 @@ namespace plume {
          assert(setIndex < pipelineLayout->descriptorSetLayouts.size());
  
          const VulkanDescriptorSet *interfaceSet = static_cast<const VulkanDescriptorSet *>(descriptorSet);
@@ -296,7 +326,7 @@ index e1c81e8..d9c90d2 100644
          vkCmdBindDescriptorSets(vk, bindPoint, pipelineLayout->vk, setIndex, 1, &interfaceSet->vk, 0, nullptr);
      }
  
-@@ -3844,6 +4047,19 @@ namespace plume {
+@@ -3844,6 +4059,26 @@ namespace plume {
              return;
          }
  
@@ -311,12 +341,19 @@ index e1c81e8..d9c90d2 100644
 +                VK_API_VERSION_MINOR(chosenProperties.apiVersion),
 +                VK_API_VERSION_PATCH(chosenProperties.apiVersion),
 +                chosenProperties.driverVersion);
++#if defined(__ANDROID__)
++            VkPhysicalDeviceMemoryProperties memory;
++            vkGetPhysicalDeviceMemoryProperties(physicalDevice, &memory);
++            for (uint32_t i = 0; i < memory.memoryTypeCount; i++) {
++                fprintf(stderr, "[plume] memory type %u: flags 0x%X, heap %u\n", i, memory.memoryTypes[i].propertyFlags, memory.memoryTypes[i].heapIndex);
++            }
++#endif
 +        }
 +
          // Check for extensions.
          uint32_t extensionCount;
          vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &extensionCount, nullptr);
-@@ -3954,6 +4170,16 @@ namespace plume {
+@@ -3954,6 +4189,16 @@ namespace plume {
          deviceFeatures.pNext = featuresChain;
          vkGetPhysicalDeviceFeatures2(physicalDevice, &deviceFeatures);
  
@@ -333,11 +370,15 @@ index e1c81e8..d9c90d2 100644
          // Check for properties.
          if (rayTracingFound) {
              rtPipelineProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR;
-@@ -4191,6 +4417,11 @@ namespace plume {
+@@ -4191,6 +4436,15 @@ namespace plume {
          capabilities.displayTiming = supportedOptionalExtensions.find(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME) != supportedOptionalExtensions.end();
          capabilities.maxTextureSize = physicalDeviceProperties.limits.maxImageDimension2D;
          capabilities.preferHDR = memoryHeapSize > (512 * 1024 * 1024);
++#   if PLUME_NO_DUAL_SOURCE_BLENDING
++        capabilities.dualSourceBlending = false; // to test what draws without it
++#   else
 +        capabilities.dualSourceBlending = deviceFeatures.features.dualSrcBlend;
++#   endif
 +#   if defined(__ANDROID__)
 +        // What Adreno and Mali surfaces offer; none has B8G8R8A8.
 +        capabilities.preferredSwapChainFormat = RenderFormat::R8G8B8A8_UNORM;
@@ -345,7 +386,7 @@ index e1c81e8..d9c90d2 100644
          capabilities.dynamicDepthBias = true;
          capabilities.queryPools = true;
          capabilities.uma = (description.type == RenderDeviceType::INTEGRATED) && hasHostVisibleDeviceLocalMemory;
-@@ -4544,6 +4775,18 @@ namespace plume {
+@@ -4544,6 +4798,18 @@ namespace plume {
              return;
          }
  

@@ -103,9 +103,9 @@ class TouchOverlay extends View {
     // The editor.
     private Control selected;
     private float grabX, grabY;
-    private final RectF[] editorButtons = new RectF[6];
+    private final RectF[] editorButtons = new RectF[7];
     private final int[] editorLabels = { R.string.edit_smaller, R.string.edit_larger, R.string.edit_fainter,
-        R.string.edit_stronger, R.string.edit_reset, R.string.edit_done };
+        R.string.edit_stronger, R.string.edit_reset, R.string.edit_done, R.string.edit_log };
 
     TouchOverlay(Context context) {
         super(context);
@@ -617,6 +617,9 @@ class TouchOverlay extends View {
             case 5:
                 closeEditor();
                 break;
+            case 6:
+                ((GameActivity) getContext()).shareLog();
+                break;
         }
     }
 
@@ -732,17 +735,17 @@ class TouchOverlay extends View {
 
     private void drawEditor(Canvas canvas) {
         float margin = 8 * dp, width = Math.min(getWidth() * 0.5f, 520 * dp), h = 44 * dp;
-        float w = (width - 2 * margin) / 3, left = (getWidth() - width) / 2, top = getHeight() * 0.36f;
+        float w = (width - 2 * margin) / 3, left = (getWidth() - width) / 2, top = getHeight() * 0.3f;
         text.setColor(Color.WHITE);
         text.setTextSize(15 * dp);
         canvas.drawText(getResources().getString(R.string.edit_help), getWidth() / 2f, top - 14 * dp, text);
         text.setTextSize(14 * dp);
         for (int i = 0; i < editorButtons.length; i++) {
             float x = left + (i % 3) * (w + margin), y = top + (i / 3) * (h + margin);
-            editorButtons[i].set(x, y, x + w, y + h);
+            editorButtons[i].set(x, y, i == 6 ? left + 3 * w + 2 * margin : x + w, y + h); // the last has a row of its own
             fill.setColor(i == 5 ? 0xFF6B3FD4 : 0xFF2B2D38);
             canvas.drawRoundRect(editorButtons[i], 10 * dp, 10 * dp, fill);
-            canvas.drawText(getResources().getString(editorLabels[i]), x + w / 2, y + h / 2 - (text.ascent() + text.descent()) / 2, text);
+            canvas.drawText(getResources().getString(editorLabels[i]), editorButtons[i].centerX(), y + h / 2 - (text.ascent() + text.descent()) / 2, text);
         }
     }
 }

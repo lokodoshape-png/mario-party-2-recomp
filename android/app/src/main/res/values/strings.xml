@@ -11,4 +11,5 @@
     <string name="edit_stronger">Stronger</string>
     <string name="edit_reset">Reset</string>
     <string name="edit_done">Done</string>
+    <string name="edit_log">Share the app\'s log</string>
 </resources>
