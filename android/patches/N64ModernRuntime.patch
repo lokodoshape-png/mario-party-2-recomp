@@ -1,3 +1,30 @@
+diff --git a/ultramodern/include/ultramodern/config.hpp b/ultramodern/include/ultramodern/config.hpp
+index 2f22456..a167d92 100644
+--- a/ultramodern/include/ultramodern/config.hpp
++++ b/ultramodern/include/ultramodern/config.hpp
+@@ -12,6 +12,11 @@ namespace ultramodern {
+             Original,
+             Original2x,
+             Auto,
++            // A fixed height, whatever the window's.
++            Height720,
++            Height1080,
++            Height1440,
++            Height2160,
+             OptionCount
+         };
+         enum class WindowMode {
+@@ -89,6 +94,10 @@ namespace ultramodern {
+             {ultramodern::renderer::Resolution::Original, "Original"},
+             {ultramodern::renderer::Resolution::Original2x, "Original2x"},
+             {ultramodern::renderer::Resolution::Auto, "Auto"},
++            {ultramodern::renderer::Resolution::Height720, "720p"},
++            {ultramodern::renderer::Resolution::Height1080, "1080p"},
++            {ultramodern::renderer::Resolution::Height1440, "1440p"},
++            {ultramodern::renderer::Resolution::Height2160, "2160p"},
+         });
+ 
+         NLOHMANN_JSON_SERIALIZE_ENUM(ultramodern::renderer::WindowMode, {
 diff --git a/ultramodern/include/ultramodern/ultramodern.hpp b/ultramodern/include/ultramodern/ultramodern.hpp
 index 79670bc..a1cdbbc 100644
 --- a/ultramodern/include/ultramodern/ultramodern.hpp

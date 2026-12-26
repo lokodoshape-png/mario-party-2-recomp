@@ -47,3 +47,18 @@ from the game's own pictures isn't published here: it is ROM-derived.
 - Trying it on devices.
 - The launcher and settings in Portuguese (only the overlay's own text is), and the game's text.
 - An HD texture pack.
+
+## The start menu
+
+Until the game starts, `menu/StartupManager.java` draws over the native launcher: the intro, the main menu and its screens.
+What it does it asks of `GameActivity`, which passes a command to `run_menu_command` (`src/main/main.cpp`), as the
+launcher's own options would. Settings opens RecompFrontend's tabs, where every option is the engine's. Its pictures
+(`res/drawable-nodpi`) are rendered for the project from plain shapes, its sounds are made in `menu/AudioManager.java`,
+and its font is Lilita One, by Juan Montoreano, under the SIL Open Font License.
+
+## Language
+
+`MP_LANGUAGE=pt`, which the app sets from its own option or the phone's language, puts the menus in Brazilian Portuguese
+(`src/game/menu_text.cpp`). The game's own text needs a file made from the ROM, `roms/game_text.bin`
+(`src/game/game_text.cpp` says its format), and a texture pack for the whole app is `roms/hd.rtz`. Both go in the APK when
+they are there, and never in git: an APK built with them is for its builder's own use.

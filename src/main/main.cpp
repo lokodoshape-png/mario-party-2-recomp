@@ -63,6 +63,8 @@
 #include "launcher_background_bytes.h"
 #include "../../lib/mario-party-engine/src/launcher_background.h"
 #include "../../lib/mario-party-engine/src/launcher_rom.h"
+#include "../game/game_text.h"
+#include "../game/menu_text.h"
 #include "../../lib/mario-party-engine/src/crash_report.h"
 #ifndef __EMSCRIPTEN__
 #include "../../lib/mario-party-engine/src/netplay/engine_native.h"
@@ -371,6 +373,7 @@ std::vector<recomp::GameEntry> supported_games = {
         .is_enabled = true,
         .entrypoint_address = get_entrypoint_address(),
         .entrypoint = recomp_entrypoint,
+        .on_init_callback = mp_game_text::init,
     },
 };
 
@@ -433,7 +436,56 @@ static std::string game_thread_name(const OSThread* t) {
 // needs nobody at the window. Needs the ROM already stored.
 static bool autoboot = false;
 
+// The texture pack that came with the program, assets/hd.rtz, if this build has one: no build of the repo does, as its
+// pictures come from the game. MP_HD_PACK=0 leaves it off.
+static void use_hd_pack(bool on) {
+    std::filesystem::path pack = recompui::file::get_asset_path("hd.rtz");
+    recompui::renderer::set_base_texture_pack(on && std::filesystem::exists(pack) ? pack : std::filesystem::path{});
+}
+
+#ifdef __ANDROID__
+// The Android app's start menu is drawn over the launcher (android/app's menu/StartupManager.java): this does what it
+// asks for, as the launcher's own options would.
+static void run_menu_command() {
+    static bool first = true;
+    const std::u8string game_id = supported_games[0].game_id;
+    if (first) {
+        first = false;
+        mp_android::set_has_rom(recomp::is_rom_valid(game_id));
+    }
+    std::string command = mp_android::take_command();
+    if (command.empty()) {
+        return;
+    }
+    if (command == "start") {
+        if (recomp::is_rom_valid(game_id)) {
+            recomp::start_game(game_id, "");
+            recompui::hide_all_contexts();
+        }
+    }
+    else if (command == "rom") {
+        recompui::file::open_file_dialog([game_id](bool success, const std::filesystem::path& path) {
+            if (success) {
+                mp_android::answer_rom(recomp::select_rom(path, game_id) == recomp::RomValidationError::Good);
+            }
+        });
+    }
+    else if (command == "hd on" || command == "hd off") {
+        use_hd_pack(command == "hd on");
+    }
+    else {
+        recompui::update_game_mod_id(supported_games[0].mod_game_id);
+        recompui::config::set_tab(command);
+        recompui::hide_all_contexts();
+        recompui::config::open();
+    }
+}
+#endif
+
 void on_launcher_update(recompui::LauncherMenu*) {
+#ifdef __ANDROID__
+    run_menu_command();
+#endif
     static bool done = false;
     if (!autoboot || done) {
         return;
@@ -466,6 +518,8 @@ void on_launcher_init(recompui::LauncherMenu* menu) {
     game_options_menu->add_mods_option();
     game_options_menu->add_exit_option();
 #endif
+    const char* hd = getenv("MP_HD_PACK");
+    use_hd_pack(hd == nullptr || strcmp(hd, "0") != 0);
     mp_launcher_background::set(menu, std::span<const char>(launcher_background_bytes));
 }
 
@@ -577,6 +631,13 @@ int main(int argc, char** argv) {
     // is the game's own setting, as on a console.
     recompinput::players::set_single_player_mode(false);
     recompinput::players::set_player_count_range(1, 4);
+
+    // MP_LANGUAGE=pt: the menus in Portuguese, and the game's text too where there is a translation of it. The Android
+    // app sets it from its own language option; without it everything is in English.
+    const char* language = getenv("MP_LANGUAGE");
+    const bool portuguese = language != nullptr && strcmp(language, "pt") == 0;
+    mp_menu_text::set_portuguese(portuguese);
+    mp_game_text::set_enabled(portuguese);
 
     marioparty2::init_config();
     marioparty2::init_netplay();

@@ -300,6 +300,8 @@ target_sources(MarioParty2Recompiled PRIVATE
     ${CMAKE_SOURCE_DIR}/src/main/main.cpp
     ${CMAKE_SOURCE_DIR}/src/main/register_overlays.cpp
     ${CMAKE_SOURCE_DIR}/src/game/config.cpp
+    ${CMAKE_SOURCE_DIR}/src/game/game_text.cpp
+    ${CMAKE_SOURCE_DIR}/src/game/menu_text.cpp
     ${CMAKE_SOURCE_DIR}/src/game/libultra.cpp
     ${CMAKE_SOURCE_DIR}/lib/mario-party-engine/src/process_threads.cpp
     ${CMAKE_SOURCE_DIR}/lib/mario-party-engine/src/hud.cpp

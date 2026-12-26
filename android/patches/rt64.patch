@@ -328,6 +328,57 @@ index 055b361..c13f3ac 100644
              VSBlob = VS.data;
              PSBlob = PS.data;
              VSBlobSize = uint32_t(VS.size);
+diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.cpp
+index 0c4513b..260b322 100644
+--- a/src/render/rt64_texture_cache.cpp
++++ b/src/render/rt64_texture_cache.cpp
+@@ -962,6 +962,12 @@ namespace RT64 {
+         const uint32_t PNG_MAGIC = 0x474E5089;
+         Texture *replacementTexture = new Texture();
+         uint32_t magicNumber = *reinterpret_cast<const uint32_t *>(fileBytes.data());
++        // A JPEG in a .png's name decodes the same way, at a fifth of the size for a photo-like picture: a phone's app has
++        // a whole pack inside it, and its GPU may have none of a DDS's formats.
++        if ((magicNumber & 0xFFFFFFU) == 0xFFD8FFU) {
++            magicNumber = PNG_MAGIC;
++        }
++
+         bool loadedTexture = false;
+         switch (magicNumber) {
+         case ddspp::DDS_MAGIC:
+@@ -1332,6 +1338,14 @@ namespace RT64 {
+             else {
+                 hashes[v] = hash;
+             }
++
++            // Half a 64x48 tile of a board's map (lib/mario-party-engine's board_back.c): 64x24 texels and, past its right
++            // and bottom edges, the first ones of the neighbours loaded at that moment, which change as the map scrolls. A
++            // pack has one picture for it, 65x25 texels' worth, by the hash of its own texels.
++            if (decodeTMEM && v == TMEMHasher::CurrentHashVersion && tlut == 0 && loadTile.fmt == G_IM_FMT_RGBA && loadTile.siz == G_IM_SIZ_16b &&
++                loadTile.line == 17 && loadTile.tmem == 0 && (width == 64 || width == 65) && (height == 24 || height == 25)) {
++                hashes[v] = TMEMHasher::hash(bytesTMEM.data(), loadTile, 64, 24, tlut, v);
++            }
+         }
+ 
+         for (int32_t i = int32_t(textureMap.replacementMap.fileSystemResolvedPaths.size()) - 1; i >= 0; i--) {
+@@ -1342,6 +1356,8 @@ namespace RT64 {
+                 if (it != fsResolvedPaths.end()) {
+                     // Stop searching for replacements as soon as we find one.
+                     resolvedPaths.emplace_back(it->second);
++                    // The texture it is for, which the map knows by its own hash.
++                    resolvedPaths.back().textureHash = hash;
+                     break;
+                 }
+             }
+@@ -1624,6 +1640,9 @@ namespace RT64 {
+             waitForAllStreamThreads(false);
+         }
+ 
++        for (size_t i = 0; i < textureMap.replacementMap.fileSystemResolvedPaths.size(); i++) {
++            fprintf(stderr, "Texture pack: %zu textures\n", textureMap.replacementMap.fileSystemResolvedPaths[i].size());
++        }
+         reloadReplacements(true);
+ 
+         return true;
 diff --git a/src/shaders/FbCommon.hlsli b/src/shaders/FbCommon.hlsli
 index 973ee67..d40e585 100644
 --- a/src/shaders/FbCommon.hlsli

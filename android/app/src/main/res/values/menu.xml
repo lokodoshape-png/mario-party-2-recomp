@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The start menu (menu/StartupManager.java). -->
+<resources>
+    <string name="menu_play">Play game</string>
+    <string name="menu_load_rom">Load ROM</string>
+    <string name="menu_modes">Game modes</string>
+    <string name="menu_settings">Settings</string>
+    <string name="menu_controls">Controls</string>
+    <string name="menu_about">About</string>
+    <string name="menu_exit">Exit</string>
+    <string name="menu_back">Back</string>
+    <string name="loading">Loading…</string>
+    <string name="on">On</string>
+    <string name="off">Off</string>
+    <string name="mode_boards">Boards</string>
+    <string name="mode_boards_text">Up to 4 players race for stars and coins on six boards, over 20, 35 or 50 turns.</string>
+    <string name="mode_minigames">Minigames</string>
+    <string name="mode_minigames_text">Buy minigames with the coins you win and play them any time: free, in battles, in duels or in the 1-player challenge.</string>
+    <string name="mode_friends">With friends</string>
+    <string name="mode_friends_text">Connect a Bluetooth or USB gamepad for each person. The computer plays for whoever is missing.</string>
+    <string name="modes_note">The mode, the characters and the number of turns are chosen in the game, right after its title.</string>
+    <string name="settings_graphics">Graphics</string>
+    <string name="settings_graphics_text">Resolution, aspect ratio, framerate, filters</string>
+    <string name="settings_general">Game</string>
+    <string name="settings_general_text">Rumble, speed and models</string>
+    <string name="settings_sound">Sound</string>
+    <string name="settings_sound_text">Game volume</string>
+    <string name="settings_controls">Controls</string>
+    <string name="settings_controls_text">Buttons and players</string>
+    <string name="settings_mods">Mods</string>
+    <string name="settings_mods_text">Texture packs and extras</string>
+    <string name="settings_hd">HD textures</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_language_text">English (tap for Portuguese)</string>
+    <string name="settings_menu_sounds">Menu sounds</string>
+    <string name="controls_touch">ON THE SCREEN\n\n• Stick: put your left thumb anywhere on the left side.\n• Buttons: slide a finger from one to another.\n• ☰: tap to open the game’s menu.\n• ☰ held: move, size and fade each button.</string>
+    <string name="controls_pad">BLUETOOTH OR USB GAMEPAD\n\n• Connect and play: the buttons on the screen go away.\n• In this menu: D-pad or stick to move, A or Start to enter, B or Select to go back.\n• Each gamepad is a player, up to 4.</string>
+    <string name="controls_change">Change buttons</string>
+    <string name="about_text" formatted="false">PARTY RECOMP\nAndroid Definitive Edition\nVersion %s\n\nAn Android port, with touch controls, of a recompilation made by fans. It needs your own ROM, the American version.</string>
+    <string name="about_credits">CREDITS\n\nRecompilation: n64hub/mario-party-2-recomp\nTools: N64Recomp, N64ModernRuntime, RecompFrontend, RT64 and SDL\nFont: Lilita One, by Juan Montoreano (OFL)\n\nGPL-3.0. Not affiliated with Nintendo or Hudson Soft.</string>
+    <string name="about_log">Send the log</string>
+    <string name="exit_question">Leaving already?</string>
+    <string name="exit_text">The party goes on when you come back.</string>
+    <string name="exit_stay">Stay</string>
+    <string name="exit_leave">Exit</string>
+    <string name="rom_refused">This file is not the American (USA) ROM of the game.</string>
+    <string name="rom_loaded">ROM loaded!</string>
+</resources>

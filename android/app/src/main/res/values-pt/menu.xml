@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The start menu (menu/StartupManager.java). -->
+<resources>
+    <string name="menu_play">Jogar</string>
+    <string name="menu_load_rom">Carregar ROM</string>
+    <string name="menu_modes">Modos de jogo</string>
+    <string name="menu_settings">Configurações</string>
+    <string name="menu_controls">Controles</string>
+    <string name="menu_about">Sobre</string>
+    <string name="menu_exit">Sair</string>
+    <string name="menu_back">Voltar</string>
+    <string name="loading">Carregando…</string>
+    <string name="on">Ligado</string>
+    <string name="off">Desligado</string>
+    <string name="mode_boards">Tabuleiros</string>
+    <string name="mode_boards_text">Até 4 jogadores disputam estrelas e moedas em seis tabuleiros, com partidas de 20, 35 ou 50 rodadas.</string>
+    <string name="mode_minigames">Minijogos</string>
+    <string name="mode_minigames_text">Compre minijogos com as moedas que ganhar e jogue quando quiser: livres, em batalha, em duelo ou no desafio para 1 jogador.</string>
+    <string name="mode_friends">Com amigos</string>
+    <string name="mode_friends_text">Conecte um controle Bluetooth ou USB para cada pessoa. O computador joga no lugar de quem faltar.</string>
+    <string name="modes_note">O modo, os personagens e o número de rodadas são escolhidos dentro do jogo, logo depois do título.</string>
+    <string name="settings_graphics">Gráficos</string>
+    <string name="settings_graphics_text">Resolução, proporção, quadros e filtros</string>
+    <string name="settings_general">Jogo</string>
+    <string name="settings_general_text">Vibração, velocidade e modelos</string>
+    <string name="settings_sound">Som</string>
+    <string name="settings_sound_text">Volume do jogo</string>
+    <string name="settings_controls">Controles</string>
+    <string name="settings_controls_text">Botões e jogadores</string>
+    <string name="settings_mods">Mods</string>
+    <string name="settings_mods_text">Pacotes de textura e extras</string>
+    <string name="settings_hd">Texturas HD</string>
+    <string name="settings_language">Idioma</string>
+    <string name="settings_language_text">Português (toque para inglês)</string>
+    <string name="settings_menu_sounds">Sons do menu</string>
+    <string name="controls_touch">NA TELA\n\n• Analógico: encoste o polegar esquerdo em qualquer lugar do lado esquerdo.\n• Botões: deslize o dedo de um para o outro sem levantar.\n• ☰: toque para abrir o menu do jogo.\n• ☰ segurado: mude cada botão de lugar, tamanho e força.</string>
+    <string name="controls_pad">CONTROLE BLUETOOTH OU USB\n\n• Conecte e jogue: os botões da tela somem sozinhos.\n• Neste menu: direcional ou analógico para andar, A ou Start para entrar, B ou Select para voltar.\n• Cada controle conectado é um jogador, até 4.</string>
+    <string name="controls_change">Mudar os botões</string>
+    <string name="about_text" formatted="false">PARTY RECOMP\nAndroid Definitive Edition\nVersão %s\n\nAdaptação para Android, com controles de toque, de uma recompilação feita por fãs. Precisa da sua própria ROM, na versão americana.</string>
+    <string name="about_credits">CRÉDITOS\n\nRecompilação: n64hub/mario-party-2-recomp\nFerramentas: N64Recomp, N64ModernRuntime, RecompFrontend, RT64 e SDL\nFonte: Lilita One, de Juan Montoreano (OFL)\n\nLicença GPL-3.0. Projeto sem ligação com a Nintendo ou a Hudson Soft.</string>
+    <string name="about_log">Enviar o registro</string>
+    <string name="exit_question">Já vai embora?</string>
+    <string name="exit_text">A festa continua quando você voltar.</string>
+    <string name="exit_stay">Ficar</string>
+    <string name="exit_leave">Sair</string>
+    <string name="rom_refused">Este arquivo não é a ROM americana (USA) do jogo.</string>
+    <string name="rom_loaded">ROM carregada!</string>
+</resources>

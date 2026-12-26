@@ -1,5 +1,6 @@
 // The Android app's native half: SDL's entry point, the pad drawn over the game (TouchOverlay.java) as an SDL virtual
 // controller, a finger on the menus as RmlUi's mouse and wheel, the document picker behind Load ROM and Install Mods,
+// what the start menu (menu/StartupManager.java) asks of the launcher under it,
 // and the app going to the background and back. main.cpp calls the mp_android functions, from the thread that polls
 // SDL's events; the Java side calls the JNI ones, from Android's UI thread, which only queue.
 
@@ -12,6 +13,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <unistd.h>
@@ -115,7 +117,17 @@ void push_escape() {
 // What the overlay shows, read by it a few times a second. Written on the thread that polls events.
 constexpr jint STATE_MENU = 1;
 constexpr jint STATE_GAME = 2;
-std::atomic<jint> shown_state = STATE_MENU;
+constexpr jint STATE_LAUNCHER = 4;
+constexpr jint STATE_ROM = 8;
+constexpr jint STATE_ROM_REFUSED = 16;
+constexpr jint STATE_ROM_TAKEN = 32;
+std::atomic<jint> shown_state = 0;
+std::atomic_bool has_rom = false;
+std::atomic<jint> rom_answer = 0; // read once
+
+// What the start menu asked for, for the launcher's thread.
+std::mutex command_mutex;
+std::string command;
 
 // The document picker. One is open at a time (RecompFrontend's file.cpp).
 std::mutex pick_mutex;
@@ -224,8 +236,24 @@ void mp_android::update() {
         }
     }
 
-    shown_state = (recompui::is_any_context_shown() && recompui::is_context_capturing_input() ? STATE_MENU : 0) |
+    bool launcher = recompui::get_launcher_context_id() != recompui::ContextId::null() &&
+        recompui::is_context_shown(recompui::get_launcher_context_id());
+    shown_state = (launcher ? STATE_LAUNCHER : 0) | (recompui::is_any_context_shown() && recompui::is_context_capturing_input() ? STATE_MENU : 0) |
         (ultramodern::is_game_started() ? STATE_GAME : 0);
+}
+
+std::string mp_android::take_command() {
+    std::lock_guard lock{ command_mutex };
+    return std::exchange(command, {});
+}
+
+void mp_android::set_has_rom(bool rom) {
+    has_rom = rom;
+}
+
+void mp_android::answer_rom(bool taken) {
+    has_rom = has_rom || taken;
+    rom_answer = taken ? STATE_ROM_TAKEN : STATE_ROM_REFUSED;
 }
 
 std::list<std::filesystem::path> recomp_android_pick_files(bool multiple) {
@@ -309,7 +337,16 @@ JNI(void, nativeBack)(JNIEnv*, jclass) {
 }
 
 JNI(jint, nativeState)(JNIEnv*, jclass) {
-    return shown_state;
+    return shown_state | (has_rom ? STATE_ROM : 0) | rom_answer.exchange(0);
+}
+
+JNI(void, nativeCommand)(JNIEnv* env, jclass, jstring name) {
+    const char* chars = env->GetStringUTFChars(name, nullptr);
+    {
+        std::lock_guard lock{ command_mutex };
+        command = chars;
+    }
+    env->ReleaseStringUTFChars(name, chars);
 }
 
 JNI(void, nativePicked)(JNIEnv* env, jclass, jobjectArray paths) {

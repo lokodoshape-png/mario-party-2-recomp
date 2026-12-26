@@ -54,6 +54,23 @@ func = "func_8010D684_3DFBA4_TitleScreenAndIntro"
 before_vram = 0x8010D770
 text = "{ void title_patch_cut(uint8_t*, recomp_context*); recomp_context saved = *ctx; title_patch_cut(rdram, ctx); *ctx = saved; }"
 
+# The game's text in another language (src/game/game_text.cpp): the table of messages its two loaders read, and the
+# letters the message font lacks, as each is drawn.
+[[patches.hook]]
+func = "func_80068B80_69780"
+before_vram = 0x80068B80
+text = "{ gpr mp_game_text_table(gpr); ctx->r4 = mp_game_text_table(ctx->r4); }"
+
+[[patches.hook]]
+func = "func_80068C14_69814"
+before_vram = 0x80068C14
+text = "{ gpr mp_game_text_table(gpr); ctx->r4 = mp_game_text_table(ctx->r4); }"
+
+[[patches.hook]]
+func = "func_8008AD94_8B994"
+before_vram = 0x8008AE44
+text = "{ void mp_game_text_font(uint8_t*, gpr, gpr); mp_game_text_font(rdram, ctx->r3, ctx->r21 & 0xFF); }"
+
 # The survey (patches/survey.c): the overlay a script asked for, in place of the one the game goes to.
 [[patches.hook]]
 func = "omOvlGotoEx"

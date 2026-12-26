@@ -89,7 +89,9 @@ void marioparty2::init_config() {
     mp_window_text::add(general);
     recompui::config::create_controls_tab();
     recomp::config::Config& graphics = recompui::config::create_graphics_tab();
+#ifndef __ANDROID__ // a phone's small screen shows the textures as the console does, smoothed
     mp_texture_filter::default_nearest(graphics);
+#endif
     graphics.add_enum_option(
         see_through_models_option,
         "See-Through Models",

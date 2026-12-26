@@ -23,12 +23,16 @@ import android.system.Os;
 import android.util.Log;
 import android.view.InputDevice;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.Toast;
+
+import io.github.marioparty2recompiled.menu.SettingsManager;
+import io.github.marioparty2recompiled.menu.StartupManager;
 
 import org.libsdl.app.SDLActivity;
 
@@ -41,10 +45,17 @@ import java.io.RandomAccessFile;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 
-/** The game: SDL's activity with the touch overlay on top, and Android's document picker for its file dialogs. */
-public class GameActivity extends SDLActivity implements InputManager.InputDeviceListener {
+/**
+ * The game: SDL's activity with the touch overlay on top, the start menu over both until the game starts, and Android's
+ * document picker for its file dialogs.
+ */
+public class GameActivity extends SDLActivity implements InputManager.InputDeviceListener, StartupManager.Game {
     static final int STATE_MENU = 1;
     static final int STATE_GAME = 2;
+    static final int STATE_LAUNCHER = 4; // the native launcher is what is shown: the start menu stands over it
+    static final int STATE_ROM = 8;
+    static final int STATE_ROM_REFUSED = 16; // for one read after a ROM is refused, and the next for one taken
+    static final int STATE_ROM_TAKEN = 32;
 
     static native void nativePad(int control, float value);
     static native void nativePadWanted(boolean wanted);
@@ -52,6 +63,7 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
     static native void nativeScroll(float steps);
     static native void nativeBack();
     static native int nativeState();
+    static native void nativeCommand(String command); // android_glue.cpp's mp_android::take_command() says which
     static native void nativePicked(String[] paths);
 
     private static final String TAG = "MarioParty2";
@@ -59,6 +71,9 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private TouchOverlay overlay;
+    private StartupManager menu; // null once the game has started
+    private boolean settingsOpen = false;
+    private int state = 0;
     private boolean picking = false;
     private int ticks = 0;
 
@@ -73,10 +88,13 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
         File program = new File(getFilesDir(), "program");
         try {
             installAssets(program);
+            forgetOldFilter();
             // RecompFrontend keeps the ROM, the saves, the settings and the mods in APP_FOLDER_PATH's folder.
             Os.setenv("APP_FOLDER_PATH", getFilesDir().getAbsolutePath(), true);
             Os.setenv("MP_PROGRAM_DIR", program.getAbsolutePath(), true);
             Os.setenv("MP_LOG", logFile().getAbsolutePath(), true);
+            Os.setenv("MP_LANGUAGE", SettingsManager.language(this), true);
+            Os.setenv("MP_HD_PACK", SettingsManager.hd(this) ? "1" : "0", true);
             Os.setenv("HOME", getFilesDir().getAbsolutePath(), true);
         } catch (IOException | ErrnoException e) {
             Log.e(TAG, "Couldn't install the program's files", e);
@@ -93,6 +111,8 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
 
         overlay = new TouchOverlay(this);
         mLayout.addView(overlay, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        menu = new StartupManager(this, this);
+        mLayout.addView(menu, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         ((InputManager) getSystemService(Context.INPUT_SERVICE)).registerInputDeviceListener(this, handler);
         lookForGamepads();
         handler.post(readState);
@@ -148,7 +168,9 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
     private final Runnable readState = new Runnable() {
         @Override
         public void run() {
-            overlay.setState(nativeState());
+            state = nativeState();
+            overlay.setState(state & (STATE_MENU | STATE_GAME));
+            updateMenu();
             // SDL or Android can bring the bars back.
             if (Build.VERSION.SDK_INT >= 30 && ++ticks % 20 == 0 && hasWindowFocus()) {
                 WindowInsets insets = getWindow().getDecorView().getRootWindowInsets();
@@ -160,8 +182,93 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
         }
     };
 
+    private void updateMenu() {
+        if (menu == null) {
+            return;
+        }
+        if ((state & (STATE_ROM_REFUSED | STATE_ROM_TAKEN)) != 0) {
+            boolean taken = (state & STATE_ROM_TAKEN) != 0;
+            Toast.makeText(this, taken ? R.string.rom_loaded : R.string.rom_refused, Toast.LENGTH_LONG).show();
+            menu.refresh();
+        }
+        if ((state & STATE_GAME) != 0 && (state & STATE_MENU) == 0) {
+            mLayout.removeView(menu);
+            menu = null;
+            return;
+        }
+        // The settings are the native side's: the menu steps aside until they close, which brings the launcher back.
+        boolean settings = (state & STATE_MENU) != 0 && (state & STATE_LAUNCHER) == 0;
+        if (settings != settingsOpen) {
+            settingsOpen = settings;
+            menu.setVisibility(settings ? View.GONE : View.VISIBLE);
+            menu.refresh();
+        }
+    }
+
+    private boolean inMenu() {
+        return menu != null && !settingsOpen;
+    }
+
+    // What the start menu asks.
+
+    @Override
+    public boolean isReady() {
+        return (state & STATE_LAUNCHER) != 0;
+    }
+
+    @Override
+    public boolean hasRom() {
+        return (state & STATE_ROM) != 0;
+    }
+
+    @Override
+    public void start() {
+        nativeCommand("start");
+    }
+
+    @Override
+    public void pickRom() {
+        nativeCommand("rom");
+    }
+
+    @Override
+    public void openSettings(String tab) {
+        nativeCommand(tab);
+    }
+
+    @Override
+    public boolean hasHdPack() {
+        return new File(getFilesDir(), "program/assets/hd.rtz").exists();
+    }
+
+    @Override
+    public void setHdPack(boolean on) {
+        nativeCommand(on ? "hd on" : "hd off");
+    }
+
+    @Override
+    public void restart() {
+        Intent intent = getPackageManager().getLaunchIntentForPackage(getPackageName());
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        startActivity(intent);
+        System.exit(0); // the native side starts once in a process
+    }
+
+    @Override
+    public void exit() {
+        finishAndRemoveTask();
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent event) {
+        return inMenu() ? menu.motion(event) : super.dispatchGenericMotionEvent(event);
+    }
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        if (inMenu() && menu.key(event)) {
+            return true;
+        }
         // Android's back, by its button or gesture: closes a menu, or opens the game's. A gamepad's B can send it too,
         // from the pad itself, and that is SDL's.
         if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && !event.isFromSource(InputDevice.SOURCE_GAMEPAD)) {
@@ -227,7 +334,8 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
     }
 
     // The log to whoever the player picks.
-    void shareLog() {
+    @Override
+    public void shareLog() {
         Intent intent = new Intent(Intent.ACTION_SEND);
         intent.setType("text/plain");
         intent.putExtra(Intent.EXTRA_TEXT, logText());
@@ -342,6 +450,26 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
         int n;
         while ((n = in.read(buffer)) > 0) {
             out.write(buffer, 0, n);
+        }
+    }
+
+    // Versions before the start menu saved Texture Filtering's Nearest, the default then, as if it were chosen: once, it
+    // goes back to today's default.
+    private void forgetOldFilter() {
+        android.content.SharedPreferences preferences = getSharedPreferences("upgrades", MODE_PRIVATE);
+        File file = new File(getFilesDir(), "graphics.json");
+        if (preferences.getBoolean("filter", false)) {
+            return;
+        }
+        preferences.edit().putBoolean("filter", true).apply();
+        if (!file.exists()) {
+            return;
+        }
+        try {
+            String text = new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+            java.nio.file.Files.write(file.toPath(), text.replaceAll("\"Nearest\"", "\"Original\"").getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            Log.w(TAG, "Couldn't change the settings", e);
         }
     }
 
