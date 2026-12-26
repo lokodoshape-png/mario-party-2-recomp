@@ -443,10 +443,10 @@ static bool in_portuguese() {
 
 // The texture packs that came with the program, if this build has them: no build of the repo does, as their pictures come
 // from the game. assets/hd.rtz is the game's, which MP_HD_PACK=0 leaves off, and assets/hd_pt.rtz the pictures of words
-// in Portuguese.
+// in Portuguese. assets/hd_buttons.rtz has the pictures of each kind of controller's buttons (src/game/button_icons.cpp).
 static void use_hd_pack(bool on) {
     std::vector<std::filesystem::path> packs;
-    for (const char* name : { on ? "hd.rtz" : nullptr, in_portuguese() ? "hd_pt.rtz" : nullptr }) {
+    for (const char* name : { on ? "hd.rtz" : nullptr, in_portuguese() ? "hd_pt.rtz" : nullptr, "hd_buttons.rtz" }) {
         if (name != nullptr && std::filesystem::exists(recompui::file::get_asset_path(name))) {
             packs.push_back(recompui::file::get_asset_path(name));
         }

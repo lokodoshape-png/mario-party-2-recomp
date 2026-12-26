@@ -11,6 +11,74 @@ index 7976ba9..4afb25c 100644
      target_include_directories(recompinput PRIVATE ${SDL2_INCLUDE_DIRS})
  elseif (EMSCRIPTEN)
      # Emscripten's port of SDL2.
+diff --git a/recompinput/include/recompinput/input_state.h b/recompinput/include/recompinput/input_state.h
+index 0dc0354..0c5c4a5 100644
+--- a/recompinput/include/recompinput/input_state.h
++++ b/recompinput/include/recompinput/input_state.h
+@@ -36,6 +36,14 @@ namespace recompinput {
+     // count is then up to the highest port a controller holds, so a game's get_connected_device_info tells it those
+     // ports and port 1, the keyboard's, have a controller, a port left by a pad pulled out included.
+     size_t get_detected_controller_count();
++    // What plays a port: its controller's type and its bindings' profile, or, with no controller, SDL_CONTROLLER_TYPE_UNKNOWN,
++    // `keyboard` and the keyboard's.
++    struct PortDevice {
++        bool keyboard = false;
++        SDL_GameControllerType type = SDL_CONTROLLER_TYPE_UNKNOWN;
++        int profile_index = -1;
++    };
++    PortDevice get_port_device(int port);
+     void set_rumble(int controller_num, bool on);
+     void update_rumble();
+     bool should_override_keystate(SDL_Scancode key, SDL_Keymod mod);
+diff --git a/recompinput/src/input_state.cpp b/recompinput/src/input_state.cpp
+index 6e48f81..0b8a6ff 100644
+--- a/recompinput/src/input_state.cpp
++++ b/recompinput/src/input_state.cpp
+@@ -7,6 +7,7 @@
+ #include "recompinput/input_state.h"
+ #include "recompinput/input_binding.h"
+ #include "recompinput/players.h"
++#include "recompinput/profiles.h"
+ #include "recompui/config.h"
+ 
+ using namespace recompinput;
+@@ -51,6 +52,36 @@ static SDL_GameController* controller_for_port(int controller_num) {
+ }
+ #endif
+ 
++recompinput::PortDevice recompinput::get_port_device(int port) {
++    PortDevice device{};
++    bool assigned = players::get_number_of_assigned_players() > 0;
++    const Player* player = assigned && players::get_player_is_assigned(port) ? &players::get_player(port) : nullptr;
++    std::lock_guard lock{ InputState.controllers_mutex };
++    SDL_GameController* controller = player != nullptr ? player->controller : nullptr;
++    if (!assigned) {
++        for (const auto& [id, state] : InputState.controller_states) {
++            (void)id;
++#ifdef RECOMPINPUT_PADS_IN_ORDER
++            if (state.controller != nullptr && state.port == port) {
++#else
++            if (state.controller != nullptr) {
++#endif
++                controller = state.controller;
++            }
++        }
++    }
++    bool single = players::is_single_player_mode();
++    if (controller != nullptr) {
++        device.type = SDL_GameControllerGetType(controller);
++        device.profile_index = single ? profiles::get_sp_controller_profile_index() : profiles::get_input_profile_for_player(port, InputDevice::Controller);
++    }
++    else {
++        device.keyboard = true;
++        device.profile_index = single ? profiles::get_sp_keyboard_profile_index() : profiles::get_input_profile_for_player(port, InputDevice::Keyboard);
++    }
++    return device;
++}
++
+ // The controllers SDL's events have opened, not detected_controllers, which only poll_inputs fills: a game asks which
+ // ports have a controller (osContInit) as it boots, before its first read of them, and the count there was 0, so a
+ // game that counts its players once at boot offered one whatever was plugged in.
 diff --git a/recompui/CMakeLists.txt b/recompui/CMakeLists.txt
 index dd78891..02521c8 100644
 --- a/recompui/CMakeLists.txt
@@ -25,13 +93,15 @@ index dd78891..02521c8 100644
  elseif (EMSCRIPTEN)
      # Emscripten's ports of SDL2 and FreeType (for RmlUi).
 diff --git a/recompui/include/recompui/renderer.h b/recompui/include/recompui/renderer.h
-index 87ea7a5..279634b 100644
+index 87ea7a5..048680d 100644
 --- a/recompui/include/recompui/renderer.h
 +++ b/recompui/include/recompui/renderer.h
-@@ -99,6 +99,11 @@ namespace recompui {
+@@ -99,6 +99,13 @@ namespace recompui {
          bool RT64HighPrecisionFBEnabled();
  
          void trigger_texture_pack_update();
++        // For the textures of these hashes, the packs' pictures for another hash, from the next frame on.
++        void set_texture_variants(std::unordered_map<uint64_t, uint64_t> variants);
 +        void set_base_texture_packs(std::vector<std::filesystem::path> paths);
 +#if defined(__ANDROID__)
 +        // The app is in front again, on a new native window: the swap chain moves its surface there.
@@ -146,7 +216,7 @@ index 34eec3f..4fe80cc 100644
      friend ContextId create_context(const std::filesystem::path& path);
      friend ContextId create_context();
 diff --git a/recompui/src/renderer/rt64_render_context.cpp b/recompui/src/renderer/rt64_render_context.cpp
-index 25ce0c6..fa5d46c 100644
+index 25ce0c6..925f766 100644
 --- a/recompui/src/renderer/rt64_render_context.cpp
 +++ b/recompui/src/renderer/rt64_render_context.cpp
 @@ -1,4 +1,11 @@
@@ -239,7 +309,7 @@ index 25ce0c6..fa5d46c 100644
      app->updateScreen();
  }
  
-@@ -495,6 +550,18 @@ float renderer::RT64Context::get_resolution_scale() const {
+@@ -495,7 +550,37 @@ float renderer::RT64Context::get_resolution_scale() const {
      }
  }
  
@@ -255,15 +325,34 @@ index 25ce0c6..fa5d46c 100644
 +    trigger_texture_pack_update();
 +}
 +
++static std::mutex texture_variants_mutex;
++static std::unordered_map<uint64_t, uint64_t> texture_variants;
++static bool texture_variants_changed = false;
++
++void renderer::set_texture_variants(std::unordered_map<uint64_t, uint64_t> variants) {
++    std::lock_guard lock{ texture_variants_mutex };
++    texture_variants = std::move(variants);
++    texture_variants_changed = true;
++}
++
  void renderer::RT64Context::check_texture_pack_actions() {
++    {
++        std::lock_guard lock{ texture_variants_mutex };
++        if (texture_variants_changed) {
++            texture_variants_changed = false;
++            app->textureCache->setReplacementVariants(texture_variants);
++        }
++    }
++
      bool packs_changed = false;
      TexturePackAction cur_action;
-@@ -541,7 +608,13 @@ void renderer::RT64Context::check_texture_pack_actions() {
+     while (texture_pack_action_queue.try_dequeue(cur_action)) {
+@@ -541,7 +626,13 @@ void renderer::RT64Context::check_texture_pack_actions() {
  
          // Build the path list from the sorted mod list.
          std::vector<RT64::ReplacementDirectory> replacement_directories;
 -        replacement_directories.reserve(enabled_texture_packs.size());
-+        replacement_directories.reserve(enabled_texture_packs.size() + 2);
++        replacement_directories.reserve(enabled_texture_packs.size() + 3);
 +        {
 +            std::lock_guard lock{ base_texture_pack_mutex };
 +            for (const std::filesystem::path& path : base_texture_packs) {

@@ -329,7 +329,7 @@ index 055b361..c13f3ac 100644
              PSBlob = PS.data;
              VSBlobSize = uint32_t(VS.size);
 diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.cpp
-index 0c4513b..1839526 100644
+index 0c4513b..1238019 100644
 --- a/src/render/rt64_texture_cache.cpp
 +++ b/src/render/rt64_texture_cache.cpp
 @@ -19,6 +19,7 @@
@@ -412,7 +412,7 @@ index 0c4513b..1839526 100644
                  for (const ReplacementResolvedPath &resolvedPath : resolvedPathQueueCopy) {
                      Texture *replacementTexture = textureMap.replacementMap.getFromRelativePath(resolvedPath.fileSystemIndex, resolvedPath.relativePath);
                      Texture *lowMipCacheTexture = nullptr;
-@@ -1332,6 +1372,14 @@ namespace RT64 {
+@@ -1332,16 +1372,39 @@ namespace RT64 {
              else {
                  hashes[v] = hash;
              }
@@ -424,10 +424,27 @@ index 0c4513b..1839526 100644
 +                loadTile.line == 17 && loadTile.tmem == 0 && (width == 64 || width == 65) && (height == 24 || height == 25)) {
 +                hashes[v] = TMEMHasher::hash(bytesTMEM.data(), loadTile, 64, 24, tlut, v);
 +            }
++        }
++
++        uint64_t variantHash = 0;
++        {
++            std::unique_lock variantsLock(replacementVariantsMutex);
++            auto variantIt = replacementVariants.find(hash);
++            if (variantIt != replacementVariants.end()) {
++                variantHash = variantIt->second;
++            }
          }
  
          for (int32_t i = int32_t(textureMap.replacementMap.fileSystemResolvedPaths.size()) - 1; i >= 0; i--) {
-@@ -1342,6 +1390,8 @@ namespace RT64 {
+             const auto &fsResolvedPaths = textureMap.replacementMap.fileSystemResolvedPaths[i];
+             uint32_t hashVersion = textureMap.replacementMap.fileSystemHashVersions[i];
+             if ((exclusiveDbHash == 0) || (exclusiveDbHash == hashes[hashVersion])) {
+-                auto it = fsResolvedPaths.find(hashes[hashVersion]);
++                auto it = (variantHash != 0) ? fsResolvedPaths.find(variantHash) : fsResolvedPaths.end();
++                if (it == fsResolvedPaths.end()) {
++                    it = fsResolvedPaths.find(hashes[hashVersion]);
++                }
++
                  if (it != fsResolvedPaths.end()) {
                      // Stop searching for replacements as soon as we find one.
                      resolvedPaths.emplace_back(it->second);
@@ -436,7 +453,7 @@ index 0c4513b..1839526 100644
                      break;
                  }
              }
-@@ -1624,6 +1674,9 @@ namespace RT64 {
+@@ -1624,11 +1687,40 @@ namespace RT64 {
              waitForAllStreamThreads(false);
          }
  
@@ -446,6 +463,61 @@ index 0c4513b..1839526 100644
          reloadReplacements(true);
  
          return true;
+     }
+ 
++    void TextureCache::setReplacementVariants(std::unordered_map<uint64_t, uint64_t> variants) {
++        std::vector<uint64_t> changed;
++        {
++            std::unique_lock variantsLock(replacementVariantsMutex);
++            for (const auto &it : variants) {
++                auto oldIt = replacementVariants.find(it.first);
++                if ((oldIt == replacementVariants.end()) || (oldIt->second != it.second)) {
++                    changed.emplace_back(it.first);
++                }
++            }
++
++            for (const auto &it : replacementVariants) {
++                if (variants.find(it.first) == variants.end()) {
++                    changed.emplace_back(it.first);
++                }
++            }
++
++            replacementVariants = std::move(variants);
++        }
++
++        std::unique_lock lock(textureMapMutex);
++        for (uint64_t hash : changed) {
++            reloadReplacements(false, hash);
++        }
++    }
++
+     bool TextureCache::saveReplacementDatabase() {
+         std::unique_lock lock(textureMapMutex);
+         if (!textureMap.replacementMap.fileSystemIsDirectory) {
+diff --git a/src/render/rt64_texture_cache.h b/src/render/rt64_texture_cache.h
+index 1ed2132..3b0af74 100644
+--- a/src/render/rt64_texture_cache.h
++++ b/src/render/rt64_texture_cache.h
+@@ -204,6 +204,8 @@ namespace RT64 {
+         std::vector<StreamResult> streamResultQueue;
+         std::vector<std::unique_ptr<RenderBuffer>> tmemUploadResources;
+         std::vector<std::unique_ptr<RenderBuffer>> replacementUploadResources;
++        std::mutex replacementVariantsMutex;
++        std::unordered_map<uint64_t, uint64_t> replacementVariants;
+         std::vector<std::unique_ptr<TextureDecodeDescriptorSet>> descriptorSets;
+         std::mutex uploadQueueMutex;
+         std::condition_variable uploadQueueChanged;
+@@ -267,6 +269,10 @@ namespace RT64 {
+         void setReplacementPoolMaxSize(uint64_t maxSize);
+         void getReplacementPoolStats(uint64_t &usedSize, uint64_t &cachedSize, uint64_t &maxSize);
+         Texture *getTexture(uint32_t textureIndex);
++        // For the textures of these hashes, a pack's replacement for another hash, if it has one: a picture that changes
++        // with something only the game's port knows. The ones that differ from the last call's are looked for again.
++        void setReplacementVariants(std::unordered_map<uint64_t, uint64_t> variants);
++
+         static void setRGBA32(Texture *dstTexture, RenderDevice *device, RenderCommandList *commandList, const uint8_t *bytes, size_t byteCount, uint32_t width, uint32_t height, uint32_t rowPitch, std::unique_ptr<RenderBuffer> &dstUploadResource, RenderPool *uploadResourcePool = nullptr, std::mutex *uploadResourcePoolMutex = nullptr);
+         static bool setDDS(Texture *dstTexture, RenderDevice *device, RenderCommandList *commandList, const uint8_t *bytes, size_t byteCount, std::unique_ptr<RenderBuffer> &dstUploadResource, RenderPool *uploadResourcePool = nullptr, std::mutex *uploadResourcePoolMutex = nullptr);
+         static bool setLowMipCache(RenderDevice *device, RenderCommandList *commandList, const uint8_t *bytes, size_t byteCount, std::unique_ptr<RenderBuffer> &dstUploadResource, std::unordered_map<std::string, LowMipCacheTexture> &dstTextureMap, uint64_t &totalMemory);
 diff --git a/src/render/rt64_texture_smooth.h b/src/render/rt64_texture_smooth.h
 new file mode 100644
 index 0000000..8aaeb48

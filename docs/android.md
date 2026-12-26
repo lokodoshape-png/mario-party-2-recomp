@@ -61,5 +61,6 @@ music by `tools/menu_music.py` (`res/raw/menu_music.ogg`), and its font is Lilit
 `MP_LANGUAGE=pt`, which the app sets from its own option or the phone's language, puts the menus in Brazilian Portuguese
 (`src/game/menu_text.cpp`). The game's own text needs a file made from the ROM, `roms/game_text.bin`
 (`src/game/game_text.cpp` says its format), and a texture pack for the whole app is
-`roms/hd.rtz`, with the pictures of words in Portuguese in `roms/hd_pt.rtz`. They go in the APK when
+`roms/hd.rtz`, with the pictures of words in Portuguese in `roms/hd_pt.rtz` and those
+of each kind of controller's buttons in `roms/hd_buttons.rtz` and `roms/button_icons.txt` (`src/game/button_icons.cpp`). They go in the APK when
 they are there, and never in git: an APK built with them is for its builder's own use.
