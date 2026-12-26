@@ -1,18 +1,29 @@
 package io.github.marioparty2recompiled.menu;
 
+import android.content.Context;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioTrack;
+import android.media.MediaPlayer;
 
 import java.util.EnumMap;
 
-/** The menu's sounds, made here from sine waves: nothing in them is the game's. */
+import io.github.marioparty2recompiled.R;
+
+/**
+ * The menu's sounds, made here from sine waves, and its music (res/raw/menu_music.ogg, by tools/menu_music.py): nothing in
+ * them is the game's.
+ */
 final class AudioManager {
     enum Sound { MOVE, SELECT, BACK, STAR, COIN }
 
     private static final int RATE = 44100;
     private final EnumMap<Sound, AudioTrack> tracks = new EnumMap<>(Sound.class);
     boolean enabled = true;
+
+    private static final float LOUDNESS = 0.55f;
+    private MediaPlayer music = null;
+    private boolean musicOn = true, musicDue = false, inFront = true;
 
     /** Takes a while: off the UI thread. */
     void load() {
@@ -67,7 +78,60 @@ final class AudioManager {
         }
     }
 
+    // The music. It plays while it's on, due (from the intro's end to the game's start) and the app is in front.
+
+    void musicOn(boolean on) {
+        musicOn = on;
+        updateMusic();
+    }
+
+    boolean musicOn() {
+        return musicOn;
+    }
+
+    void inFront(boolean value) {
+        inFront = value;
+        updateMusic();
+    }
+
+    void startMusic(Context context) {
+        if (music == null) {
+            // Null where the phone can't open it: the menu is silent then.
+            music = MediaPlayer.create(context, R.raw.menu_music, new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(), android.media.AudioManager.AUDIO_SESSION_ID_GENERATE);
+            if (music != null) {
+                music.setLooping(true);
+            }
+        }
+        musicDue = true;
+        fadeMusic(1);
+        updateMusic();
+    }
+
+    /** level: 0 to 1. */
+    void fadeMusic(float level) {
+        if (music != null) {
+            music.setVolume(level * LOUDNESS, level * LOUDNESS);
+        }
+    }
+
+    private void updateMusic() {
+        if (music == null) {
+            return;
+        }
+        boolean play = musicOn && musicDue && inFront;
+        if (play && !music.isPlaying()) {
+            music.start();
+        } else if (!play && music.isPlaying()) {
+            music.pause();
+        }
+    }
+
     void release() {
+        if (music != null) {
+            music.release();
+            music = null;
+        }
         synchronized (tracks) {
             for (AudioTrack track : tracks.values()) {
                 track.release();

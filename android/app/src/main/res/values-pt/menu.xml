@@ -32,6 +32,7 @@
     <string name="settings_hd">Texturas HD</string>
     <string name="settings_language">Idioma</string>
     <string name="settings_language_text">Português (toque para inglês)</string>
+    <string name="settings_menu_music">Música do menu</string>
     <string name="settings_menu_sounds">Sons do menu</string>
     <string name="controls_touch">NA TELA\n\n• Analógico: encoste o polegar esquerdo em qualquer lugar do lado esquerdo.\n• Botões: deslize o dedo de um para o outro sem levantar.\n• ☰: toque para abrir o menu do jogo.\n• ☰ segurado: mude cada botão de lugar, tamanho e força.</string>
     <string name="controls_pad">CONTROLE BLUETOOTH OU USB\n\n• Conecte e jogue: os botões da tela somem sozinhos.\n• Neste menu: direcional ou analógico para andar, A ou Start para entrar, B ou Select para voltar.\n• Cada controle conectado é um jogador, até 4.</string>

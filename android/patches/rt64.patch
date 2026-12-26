@@ -329,10 +329,18 @@ index 055b361..c13f3ac 100644
              PSBlob = PS.data;
              VSBlobSize = uint32_t(VS.size);
 diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.cpp
-index 0c4513b..260b322 100644
+index 0c4513b..1839526 100644
 --- a/src/render/rt64_texture_cache.cpp
 +++ b/src/render/rt64_texture_cache.cpp
-@@ -962,6 +962,12 @@ namespace RT64 {
+@@ -19,6 +19,7 @@
+ #include "hle/rt64_workload_queue.h"
+ 
+ #include "rt64_texture_cache.h"
++#include "rt64_texture_smooth.h"
+ 
+ #define ONLY_USE_LOW_MIP_CACHE 0
+ 
+@@ -962,6 +963,12 @@ namespace RT64 {
          const uint32_t PNG_MAGIC = 0x474E5089;
          Texture *replacementTexture = new Texture();
          uint32_t magicNumber = *reinterpret_cast<const uint32_t *>(fileBytes.data());
@@ -345,7 +353,66 @@ index 0c4513b..260b322 100644
          bool loadedTexture = false;
          switch (magicNumber) {
          case ddspp::DDS_MAGIC:
-@@ -1332,6 +1338,14 @@ namespace RT64 {
+@@ -1006,6 +1013,32 @@ namespace RT64 {
+         std::vector<RenderTextureBarrier> beforeCopyBarriers;
+         std::vector<RenderTextureBarrier> beforeDecodeBarriers;
+         std::vector<RenderTextureBarrier> afterDecodeBarriers;
++        const TextureSmoother textureSmoother;
++        std::vector<uint8_t> smoothBytes;
++
++        // Its replacement is one of a file system that doesn't exist, by the texture's hash.
++        auto smoothTexture = [&](const TextureUpload &upload) {
++            const uint32_t SmoothFileSystem = UINT32_MAX;
++            const std::string name = std::to_string(upload.hash);
++            Texture *smoothed = textureMap.replacementMap.getFromRelativePath(SmoothFileSystem, name);
++            if (smoothed == nullptr) {
++                if (!textureSmoother.smooth(upload.loadTile, upload.width, upload.height, upload.bytesTMEM, smoothBytes)) {
++                    return;
++                }
++
++                const uint32_t width = upload.width * TextureSmoother::Scale;
++                const uint32_t height = upload.height * TextureSmoother::Scale;
++                smoothed = new Texture();
++                replacementUploadResources.emplace_back();
++                setRGBA32(smoothed, copyWorker->device, copyWorker->commandList.get(), smoothBytes.data(), smoothBytes.size(), width, height, width * 4, replacementUploadResources.back());
++                textureMapMutex.lock();
++                textureMap.replacementMap.addLoadedTexture(smoothed, SmoothFileSystem, name, true);
++                textureMapMutex.unlock();
++                afterDecodeBarriers.emplace_back(smoothed->texture.get(), RenderTextureLayout::SHADER_READ);
++            }
++
++            replacementMapAdditions.emplace_back(ReplacementMapAddition{ upload.hash, smoothed, ReplacementShift::None, true });
++        };
+         std::vector<uint8_t> replacementBytes;
+ 
+         while (uploadThreadRunning) {
+@@ -1092,6 +1125,7 @@ namespace RT64 {
+                 // issues that can't be accounted for. Using dedicated copy queues for these operations has shown to eliminate these issues entirely.
+                 copyWorker->commandList->begin();
+                 textureMapAdditions.clear();
++                replacementMapAdditions.clear();
+ 
+                 for (size_t i = 0; i < queueSize; i++) {
+                     static uint32_t TMEMGlobalCounter = 0;
+@@ -1148,10 +1182,16 @@ namespace RT64 {
+                         beforeDecodeBarriers.emplace_back(dstTexture->texture.get(), RenderTextureLayout::GENERAL);
+                     }
+ 
++                    size_t resolvedPathCount = resolvedPathQueueCopy.size();
+                     addResolvedPaths(upload.hash, upload.width, upload.height, upload.tlut, upload.loadTile, upload.bytesTMEM, upload.decodeTMEM, resolvedPathQueueCopy);
++
++                    // With a texture pack, a picture the game draws as it runs, which the pack can't have, is smoothed here.
++                    if ((resolvedPathQueueCopy.size() == resolvedPathCount) && !textureMap.replacementMap.fileSystems.empty() && upload.decodeTMEM &&
++                        (upload.loadTile.fmt == G_IM_FMT_CI) && (upload.loadTile.siz == G_IM_SIZ_4b) && (upload.tlut == G_TT_RGBA16)) {
++                        smoothTexture(upload);
++                    }
+                 }
+ 
+-                replacementMapAdditions.clear();
+                 for (const ReplacementResolvedPath &resolvedPath : resolvedPathQueueCopy) {
+                     Texture *replacementTexture = textureMap.replacementMap.getFromRelativePath(resolvedPath.fileSystemIndex, resolvedPath.relativePath);
+                     Texture *lowMipCacheTexture = nullptr;
+@@ -1332,6 +1372,14 @@ namespace RT64 {
              else {
                  hashes[v] = hash;
              }
@@ -360,7 +427,7 @@ index 0c4513b..260b322 100644
          }
  
          for (int32_t i = int32_t(textureMap.replacementMap.fileSystemResolvedPaths.size()) - 1; i >= 0; i--) {
-@@ -1342,6 +1356,8 @@ namespace RT64 {
+@@ -1342,6 +1390,8 @@ namespace RT64 {
                  if (it != fsResolvedPaths.end()) {
                      // Stop searching for replacements as soon as we find one.
                      resolvedPaths.emplace_back(it->second);
@@ -369,7 +436,7 @@ index 0c4513b..260b322 100644
                      break;
                  }
              }
-@@ -1624,6 +1640,9 @@ namespace RT64 {
+@@ -1624,6 +1674,9 @@ namespace RT64 {
              waitForAllStreamThreads(false);
          }
  
@@ -379,6 +446,260 @@ index 0c4513b..260b322 100644
          reloadReplacements(true);
  
          return true;
+diff --git a/src/render/rt64_texture_smooth.h b/src/render/rt64_texture_smooth.h
+new file mode 100644
+index 0000000..8aaeb48
+--- /dev/null
++++ b/src/render/rt64_texture_smooth.h
+@@ -0,0 +1,248 @@
++//
++// RT64
++//
++// A smooth version of the 16-colour pictures with a palette that a game draws as it runs (a window with its text), which
++// no texture pack can have: four times as wide and high, with the edges between its colours drawn round instead of as
++// steps. A texel all of whose neighbours are its colour stays flat. In the others each subtexel takes the colour that weighs
++// the most round it, by a bell over the 3x3 texels round it, and four subtexels make a texel of the result.
++//
++// Text is told from the rest by its shadow, the letters again one texel down and right, in the palette's second colour. Its
++// strokes are one texel wide, so they are drawn as a pen would: a round dot at each texel and a line to each of its
++// neighbours, the shadow's under the letters'.
++//
++
++#pragma once
++
++#include <algorithm>
++#include <array>
++#include <cmath>
++#include <cstdint>
++#include <cstring>
++#include <vector>
++
++#include "../common/rt64_load_types.h"
++
++namespace RT64 {
++    struct TextureSmoother {
++        static constexpr int Scale = 4;
++        static constexpr int Samples = 8;
++
++        // Of each subtexel, the weight of the 3x3 texels round its texel.
++        std::array<std::array<uint16_t, 9>, Samples * Samples> weights;
++
++        // How much of each texel of the result a pen covers, by which of the 3x3 texels round its texel are drawn.
++        std::array<std::array<uint8_t, Scale * Scale>, 512> strokes;
++
++        TextureSmoother() {
++            const float Width = 0.44f;
++            for (int y = 0; y < Samples; y++) {
++                for (int x = 0; x < Samples; x++) {
++                    for (int i = 0; i < 9; i++) {
++                        float dx = (x + 0.5f) / Samples - 0.5f - (i % 3 - 1);
++                        float dy = (y + 0.5f) / Samples - 0.5f - (i / 3 - 1);
++                        weights[y * Samples + x][i] = uint16_t(4000.0f * std::exp(-(dx * dx + dy * dy) / (2.0f * Width * Width)));
++                    }
++                }
++            }
++
++            for (uint32_t mask = 0; mask < strokes.size(); mask++) {
++                for (int s = 0; s < Scale * Scale; s++) {
++                    const float Radius = 0.56f;
++                    float distance = strokeDistance(mask, (s % Scale + 0.5f) / Scale - 0.5f, (s / Scale + 0.5f) / Scale - 0.5f);
++                    float covered = (Radius - distance) * Scale + 0.5f;
++                    strokes[mask][s] = uint8_t(std::min(std::max(covered, 0.0f), 1.0f) * 255.0f + 0.5f);
++                }
++            }
++        }
++
++        static float strokeDistance(uint32_t mask, float px, float py) {
++            auto drawn = [&](int x, int y) {
++                return (x >= -1) && (x <= 1) && (y >= -1) && (y <= 1) && ((mask >> ((y + 1) * 3 + x + 1)) & 1);
++            };
++
++            float nearest = 9.0f;
++            for (int y = -1; y <= 1; y++) {
++                for (int x = -1; x <= 1; x++) {
++                    if (!drawn(x, y)) {
++                        continue;
++                    }
++
++                    // Itself, and its lines to the right, down and down each way. A slanted one is where no texel joins its ends.
++                    const int Ends[5][2] = { { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 }, { -1, 1 } };
++                    for (const auto &end : Ends) {
++                        int dx = end[0], dy = end[1];
++                        if (!drawn(x + dx, y + dy) || ((dx != 0) && (dy != 0) && (drawn(x + dx, y) || drawn(x, y + dy)))) {
++                            continue;
++                        }
++
++                        float length = float(dx * dx + dy * dy);
++                        float along = (length > 0.0f) ? std::min(std::max(((px - x) * dx + (py - y) * dy) / length, 0.0f), 1.0f) : 0.0f;
++                        nearest = std::min(nearest, std::hypot(px - x - along * dx, py - y - along * dy));
++                    }
++                }
++            }
++
++            return nearest;
++        }
++
++        // Draws the picture as text, or returns false when it isn't.
++        bool smoothText(const std::vector<uint8_t> &texels, int width, int height, const uint8_t (&colors)[16][4], std::vector<uint8_t> &out) const {
++            if ((colors[0][3] != 0) || (colors[1][3] == 0)) {
++                return false;
++            }
++
++            std::vector<uint8_t> shadow(texels.size());
++            uint32_t letters = 0, shadows = 0, strays = 0;
++            for (int y = 0; y < height; y++) {
++                for (int x = 0; x < width; x++) {
++                    uint8_t texel = texels[size_t(y) * width + x];
++                    bool cast = (x > 0) && (y > 0) && (texels[size_t(y - 1) * width + x - 1] > 1);
++                    letters += (texel > 1);
++                    shadows += (texel == 1);
++                    strays += (texel == 1) && !cast && (x > 0) && (y > 0);
++                    if ((texel > 1) && (colors[texel][3] == 0)) {
++                        return false;
++                    }
++                    shadow[size_t(y) * width + x] = cast || (texel == 1);
++                }
++            }
++
++            if ((shadows == 0) || (strays * 8 > shadows) || (letters > shadows * 3)) {
++                return false;
++            }
++
++            const size_t outWidth = size_t(width) * Scale;
++            out.assign(outWidth * height * Scale * 4, 0);
++            for (int y = 0; y < height; y++) {
++                for (int x = 0; x < width; x++) {
++                    uint32_t letterMask = 0, shadowMask = 0;
++                    uint8_t color = texels[size_t(y) * width + x];
++                    for (int i = 0; i < 9; i++) {
++                        int nx = std::min(std::max(x + i % 3 - 1, 0), width - 1);
++                        int ny = std::min(std::max(y + i / 3 - 1, 0), height - 1);
++                        uint8_t texel = texels[size_t(ny) * width + nx];
++                        if (texel > 1) {
++                            letterMask |= 1U << i;
++                            color = (color > 1) ? color : texel;
++                        }
++                        shadowMask |= uint32_t(shadow[size_t(ny) * width + nx]) << i;
++                    }
++
++                    if ((letterMask | shadowMask) == 0) {
++                        continue;
++                    }
++
++                    uint8_t *to = &out[(size_t(y) * Scale * outWidth + size_t(x) * Scale) * 4];
++                    for (int s = 0; s < Scale * Scale; s++) {
++                        uint32_t over = strokes[letterMask][s];
++                        uint32_t under = strokes[shadowMask][s] * (255 - over) / 255;
++                        uint32_t alpha = over + under;
++                        uint8_t *texel = to + ((s / Scale) * outWidth + s % Scale) * 4;
++                        for (int c = 0; (c < 3) && (alpha > 0); c++) {
++                            texel[c] = uint8_t((colors[color][c] * over + colors[1][c] * under) / alpha);
++                        }
++                        texel[3] = uint8_t(alpha);
++                    }
++                }
++            }
++
++            return true;
++        }
++
++        // tmem: all of it, as the game loaded it, with an RGBA16 palette. False when the picture isn't one of these.
++        bool smooth(const LoadTile &tile, uint32_t width, uint32_t height, const std::vector<uint8_t> &tmem, std::vector<uint8_t> &out) const {
++            const uint32_t stride = uint32_t(tile.line) << 3;
++            const uint32_t start = uint32_t(tile.tmem) << 3;
++            if ((tmem.size() < 4096) || (width < 8) || (height < 2) || (width > stride * 2) || (start + stride * height > 2048)) {
++                return false;
++            }
++
++            std::vector<uint8_t> texels(size_t(width) * height);
++            for (uint32_t y = 0; y < height; y++) {
++                for (uint32_t x = 0; x < width; x++) {
++                    uint32_t address = (x >> 1) ^ ((y & 1) ? 4 : 0);
++                    uint8_t both = tmem[start + y * stride + address];
++                    texels[size_t(y) * width + x] = (x & 1) ? (both & 0xF) : (both >> 4);
++                }
++            }
++
++            uint8_t colors[16][4];
++            for (uint32_t i = 0; i < 16; i++) {
++                const uint8_t *entry = &tmem[0x800 + ((uint32_t(tile.palette) << 4) + i) * 8];
++                uint32_t color = (uint32_t(entry[0]) << 8) | entry[1];
++                for (uint32_t c = 0; c < 3; c++) {
++                    uint32_t five = (color >> (11 - c * 5)) & 0x1F;
++                    colors[i][c] = uint8_t((five << 3) | (five >> 2));
++                }
++                colors[i][3] = (color & 1) ? 255 : 0;
++            }
++
++            if (smoothText(texels, int(width), int(height), colors, out)) {
++                return true;
++            }
++
++            const uint32_t outWidth = width * Scale;
++            out.resize(size_t(outWidth) * height * Scale * 4);
++            for (int y = 0; y < int(height); y++) {
++                for (int x = 0; x < int(width); x++) {
++                    uint8_t near[9];
++                    bool flat = true;
++                    for (int i = 0; i < 9; i++) {
++                        int nx = std::min(std::max(x + i % 3 - 1, 0), int(width) - 1);
++                        int ny = std::min(std::max(y + i / 3 - 1, 0), int(height) - 1);
++                        near[i] = texels[size_t(ny) * width + nx];
++                        flat = flat && (near[i] == near[0]);
++                    }
++
++                    uint8_t *to = &out[(size_t(y) * Scale * outWidth + size_t(x) * Scale) * 4];
++                    if (flat) {
++                        for (int row = 0; row < Scale; row++) {
++                            for (int column = 0; column < Scale; column++) {
++                                std::memcpy(to + (size_t(row) * outWidth + column) * 4, colors[near[0]], 4);
++                            }
++                        }
++                        continue;
++                    }
++
++                    uint8_t chosen[Samples * Samples];
++                    for (int s = 0; s < Samples * Samples; s++) {
++                        uint32_t sums[16] = {};
++                        for (int i = 0; i < 9; i++) {
++                            sums[near[i]] += weights[s][i];
++                        }
++                        uint8_t best = near[4];
++                        for (int i = 0; i < 9; i++) {
++                            if (sums[near[i]] > sums[best]) {
++                                best = near[i];
++                            }
++                        }
++                        chosen[s] = best;
++                    }
++
++                    constexpr int Per = Samples / Scale;
++                    for (int row = 0; row < Scale; row++) {
++                        for (int column = 0; column < Scale; column++) {
++                            uint32_t color[3] = {}, alpha = 0;
++                            for (int s = 0; s < Per * Per; s++) {
++                                const uint8_t *from = colors[chosen[(row * Per + s / Per) * Samples + column * Per + s % Per]];
++                                if (from[3] != 0) {
++                                    alpha++;
++                                    color[0] += from[0];
++                                    color[1] += from[1];
++                                    color[2] += from[2];
++                                }
++                            }
++                            uint8_t *texel = to + (size_t(row) * outWidth + column) * 4;
++                            for (int c = 0; c < 3; c++) {
++                                texel[c] = (alpha > 0) ? uint8_t(color[c] / alpha) : 0;
++                            }
++                            texel[3] = uint8_t(alpha * 255 / (Per * Per));
++                        }
++                    }
++                }
++            }
++
++            return true;
++        }
++    };
++};
 diff --git a/src/shaders/FbCommon.hlsli b/src/shaders/FbCommon.hlsli
 index 973ee67..d40e585 100644
 --- a/src/shaders/FbCommon.hlsli
@@ -433,3 +754,18 @@ index 512e54d..efd8181 100644
      pixelAlpha = resultAlpha;
  #endif
  }
+diff --git a/src/shaders/TextureSampler.hlsli b/src/shaders/TextureSampler.hlsli
+index 53a9716..823e67b 100644
+--- a/src/shaders/TextureSampler.hlsli
++++ b/src/shaders/TextureSampler.hlsli
+@@ -454,7 +454,9 @@ float4 sampleTexture(OtherMode otherMode, RenderFlags renderFlags, float2 inputU
+     }
+     
+     const bool flagShiftedByHalf = gpuTileFlagShiftedByHalf(gpuTile.flags);
+-    if (flagShiftedByHalf) {
++    // A filtered texel's centre is at a whole coordinate, so a replacement is read half a texel on; a point-sampled one
++    // covers the coordinates from its own to the next, as the replacement's pixels do.
++    if (flagShiftedByHalf && (otherMode.textFilt() != G_TF_POINT) && (otherMode.cycleType() != G_CYC_COPY)) {
+         uvCoord += float2(0.5f, 0.5f);
+     }
+     

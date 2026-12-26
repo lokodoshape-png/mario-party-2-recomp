@@ -57,6 +57,7 @@ def program = tasks.register('programAssets', Sync) {
     from(new File(repo, 'roms/game_text.bin')) { into 'assets' }
     // A texture pack for every player of this build, as private as the ROM its pictures come from.
     from(new File(repo, 'roms/hd.rtz')) { into 'assets' }
+    from(new File(repo, 'roms/hd_pt.rtz')) { into 'assets' }
     from new File(repo, 'recompcontrollerdb.txt')
 }
 tasks.named('preBuild') { dependsOn program }

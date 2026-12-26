@@ -68,6 +68,7 @@ public final class StartupManager extends View implements ControllerManager.List
         theme = new ThemeManager(context);
         animation = new AnimationManager(theme);
         audio.enabled = SettingsManager.sounds(context);
+        audio.musicOn(SettingsManager.music(context));
         setFocusable(false);
         new Thread(() -> {
             audio.load();
@@ -207,6 +208,11 @@ public final class StartupManager extends View implements ControllerManager.List
         return true;
     }
 
+    /** Whether the app is in front: its music stops while it isn't. */
+    public void inFront(boolean value) {
+        audio.inFront(value);
+    }
+
     /** The game's state may have changed while the settings or the document picker were over the menu. */
     public void refresh() {
         if (!screens.isEmpty()) {
@@ -342,6 +348,7 @@ public final class StartupManager extends View implements ControllerManager.List
             if (fade >= 1) {
                 introduced = true;
                 fade = 0;
+                audio.startMusic(getContext());
                 screens.push(new MainMenu(this));
                 show();
             }
@@ -352,6 +359,7 @@ public final class StartupManager extends View implements ControllerManager.List
     private void start(Canvas canvas, float w, float h) {
         float before = fade;
         fade = Math.min(1.2f, fade + animation.step / 0.7f);
+        audio.fadeMusic(1 - Math.min(1, fade));
         theme.shade(canvas, w, h, 0xFF000000, AnimationManager.smooth(Math.min(1, fade)));
         if (before < 1 && fade >= 1) {
             game.start();

@@ -436,11 +436,22 @@ static std::string game_thread_name(const OSThread* t) {
 // needs nobody at the window. Needs the ROM already stored.
 static bool autoboot = false;
 
-// The texture pack that came with the program, assets/hd.rtz, if this build has one: no build of the repo does, as its
-// pictures come from the game. MP_HD_PACK=0 leaves it off.
+static bool in_portuguese() {
+    const char* language = getenv("MP_LANGUAGE");
+    return language != nullptr && strcmp(language, "pt") == 0;
+}
+
+// The texture packs that came with the program, if this build has them: no build of the repo does, as their pictures come
+// from the game. assets/hd.rtz is the game's, which MP_HD_PACK=0 leaves off, and assets/hd_pt.rtz the pictures of words
+// in Portuguese.
 static void use_hd_pack(bool on) {
-    std::filesystem::path pack = recompui::file::get_asset_path("hd.rtz");
-    recompui::renderer::set_base_texture_pack(on && std::filesystem::exists(pack) ? pack : std::filesystem::path{});
+    std::vector<std::filesystem::path> packs;
+    for (const char* name : { on ? "hd.rtz" : nullptr, in_portuguese() ? "hd_pt.rtz" : nullptr }) {
+        if (name != nullptr && std::filesystem::exists(recompui::file::get_asset_path(name))) {
+            packs.push_back(recompui::file::get_asset_path(name));
+        }
+    }
+    recompui::renderer::set_base_texture_packs(std::move(packs));
 }
 
 #ifdef __ANDROID__

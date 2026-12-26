@@ -71,6 +71,28 @@ func = "func_8008AD94_8B994"
 before_vram = 0x8008AE44
 text = "{ void mp_game_text_font(uint8_t*, gpr, gpr); mp_game_text_font(rdram, ctx->r3, ctx->r21 & 0xFF); }"
 
+# The words the game keeps in its code, as it turns one into the message font's codes.
+[[patches.hook]]
+func = "func_8008D4DC_8E0DC"
+before_vram = 0x8008D4DC
+text = "{ void mp_game_word(uint8_t*, gpr, gpr); mp_game_word(rdram, ctx->r4, ctx->r5); }"
+
+[[patches.hook]]
+func = "func_8008D4DC_8E0DC"
+before_vram = 0x8008D51C
+text = "{ void mp_game_word_end(uint8_t*); mp_game_word_end(rdram); }"
+
+# The big letters with accents, as the game loads their sheet.
+[[patches.hook]]
+func = "func_8006ADC4_6B9C4"
+before_vram = 0x8006ADC4
+text = "{ void mp_game_big_letters_file(gpr); mp_game_big_letters_file(ctx->r4); }"
+
+[[patches.hook]]
+func = "func_8006ADC4_6B9C4"
+before_vram = 0x8006ADE4
+text = "{ void mp_game_big_letters(uint8_t*, gpr); mp_game_big_letters(rdram, ctx->r17); }"
+
 # The survey (patches/survey.c): the overlay a script asked for, in place of the one the game goes to.
 [[patches.hook]]
 func = "omOvlGotoEx"

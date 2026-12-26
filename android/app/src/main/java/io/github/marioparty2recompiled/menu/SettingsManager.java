@@ -10,12 +10,12 @@ import io.github.marioparty2recompiled.R;
 
 /**
  * The doors to the game's own settings, each a tab of RecompFrontend's, where every option acts on the engine, and the
- * settings that are this app's: its language, this menu's sounds and, in an app built with one, the HD texture pack.
+ * settings that are this app's: its language, this menu's music and sounds and, in an app built with one, the HD texture pack.
  */
 public final class SettingsManager extends Screen {
-    private static final String PREFERENCES = "menu", LANGUAGE = "language", SOUNDS = "sounds", HD = "hd";
+    private static final String PREFERENCES = "menu", LANGUAGE = "language", SOUNDS = "sounds", MUSIC = "music", HD = "hd";
 
-    private final Item sounds;
+    private final Item sounds, music;
     private Item hd = null;
 
     SettingsManager(StartupManager menu) {
@@ -29,6 +29,7 @@ public final class SettingsManager extends Screen {
             hd = add(R.string.settings_hd, 0, ThemeManager.PLAY, ThemeManager.TEAL, this::toggleHd);
         }
         add(R.string.settings_language, R.string.settings_language_text, ThemeManager.LANGUAGE, ThemeManager.GREEN, this::nextLanguage);
+        music = add(R.string.settings_menu_music, 0, ThemeManager.PLAY, ThemeManager.PURPLE, this::toggleMusic);
         sounds = add(R.string.settings_menu_sounds, 0, ThemeManager.ABOUT, ThemeManager.ORANGE, this::toggleSounds);
         add(R.string.menu_back, 0, ThemeManager.EXIT, ThemeManager.PURPLE, menu::back);
         refresh();
@@ -46,6 +47,10 @@ public final class SettingsManager extends Screen {
 
     static boolean sounds(Context context) {
         return preferences(context).getBoolean(SOUNDS, true);
+    }
+
+    static boolean music(Context context) {
+        return preferences(context).getBoolean(MUSIC, true);
     }
 
     private void nextLanguage() {
@@ -66,6 +71,12 @@ public final class SettingsManager extends Screen {
         refresh();
     }
 
+    private void toggleMusic() {
+        menu.audio.musicOn(!menu.audio.musicOn());
+        preferences(menu.getContext()).edit().putBoolean(MUSIC, menu.audio.musicOn()).apply();
+        refresh();
+    }
+
     private void toggleSounds() {
         menu.audio.enabled = !menu.audio.enabled;
         preferences(menu.getContext()).edit().putBoolean(SOUNDS, menu.audio.enabled).apply();
@@ -77,6 +88,7 @@ public final class SettingsManager extends Screen {
         if (hd != null) {
             hd.detail = menu.string(hd(menu.getContext()) ? R.string.on : R.string.off);
         }
+        music.detail = menu.string(menu.audio.musicOn() ? R.string.on : R.string.off);
         sounds.detail = menu.string(menu.audio.enabled ? R.string.on : R.string.off);
     }
 

@@ -122,18 +122,18 @@ class TouchOverlay extends View {
             editorButtons[i] = new RectF();
         }
 
-        stick = add("stick", "", Kind.STICK, 0, GREY, false, 0.15f, 0.66f, 62);
-        add("dpad", "", Kind.DPAD, 0, GREY, false, 0.31f, 0.84f, 40);
-        add("a", "A", Kind.BUTTON, PAD_A, BLUE, false, 0.83f, 0.82f, 36);
-        add("b", "B", Kind.BUTTON, PAD_B, GREEN, false, 0.73f, 0.66f, 32);
-        add("cu", "C▲", Kind.BUTTON, PAD_C_UP, YELLOW, false, 0.90f, 0.32f, 22);
-        add("cd", "C▼", Kind.BUTTON, PAD_C_DOWN, YELLOW, false, 0.90f, 0.58f, 22);
-        add("cl", "C◀", Kind.BUTTON, PAD_C_LEFT, YELLOW, false, 0.84f, 0.45f, 22);
-        add("cr", "C▶", Kind.BUTTON, PAD_C_RIGHT, YELLOW, false, 0.96f, 0.45f, 22);
-        add("z", "Z", Kind.BUTTON, AXIS_Z, GREY, true, 0.08f, 0.33f, 26);
-        add("l", "L", Kind.BUTTON, PAD_L, GREY, true, 0.08f, 0.10f, 24);
-        add("r", "R", Kind.BUTTON, AXIS_R, GREY, true, 0.92f, 0.10f, 24);
-        add("start", "START", Kind.BUTTON, PAD_START, RED, true, 0.56f, 0.93f, 20);
+        stick = add("stick", "", Kind.STICK, 0, GREY, false, 0.12f, 0.56f, 58);
+        add("dpad", "", Kind.DPAD, 0, GREY, false, 0.085f, 0.88f, 34);
+        add("a", "A", Kind.BUTTON, PAD_A, BLUE, false, 0.93f, 0.80f, 36);
+        add("b", "B", Kind.BUTTON, PAD_B, GREEN, false, 0.845f, 0.66f, 30);
+        add("cu", "C▲", Kind.BUTTON, PAD_C_UP, YELLOW, false, 0.93f, 0.25f, 20);
+        add("cd", "C▼", Kind.BUTTON, PAD_C_DOWN, YELLOW, false, 0.93f, 0.49f, 20);
+        add("cl", "C◀", Kind.BUTTON, PAD_C_LEFT, YELLOW, false, 0.885f, 0.37f, 20);
+        add("cr", "C▶", Kind.BUTTON, PAD_C_RIGHT, YELLOW, false, 0.975f, 0.37f, 20);
+        add("z", "Z", Kind.BUTTON, AXIS_Z, GREY, true, 0.055f, 0.27f, 24);
+        add("l", "L", Kind.BUTTON, PAD_L, GREY, true, 0.055f, 0.09f, 22);
+        add("r", "R", Kind.BUTTON, AXIS_R, GREY, true, 0.945f, 0.08f, 22);
+        add("start", "START", Kind.BUTTON, PAD_START, RED, true, 0.80f, 0.08f, 18);
         menu = add("menu", "☰", Kind.MENU, 0, GREY, false, 0.50f, 0.07f, 18);
     }
 

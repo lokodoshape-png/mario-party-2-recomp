@@ -25,14 +25,14 @@ index dd78891..02521c8 100644
  elseif (EMSCRIPTEN)
      # Emscripten's ports of SDL2 and FreeType (for RmlUi).
 diff --git a/recompui/include/recompui/renderer.h b/recompui/include/recompui/renderer.h
-index 87ea7a5..6d44fb1 100644
+index 87ea7a5..279634b 100644
 --- a/recompui/include/recompui/renderer.h
 +++ b/recompui/include/recompui/renderer.h
 @@ -99,6 +99,11 @@ namespace recompui {
          bool RT64HighPrecisionFBEnabled();
  
          void trigger_texture_pack_update();
-+        void set_base_texture_pack(const std::filesystem::path& path);
++        void set_base_texture_packs(std::vector<std::filesystem::path> paths);
 +#if defined(__ANDROID__)
 +        // The app is in front again, on a new native window: the swap chain moves its surface there.
 +        void android_window_resumed(SDL_Window* sdl_window);
@@ -73,7 +73,7 @@ index 4683572..ac650f4 100644
      std::string command = "xdg-open \"" + mods_directory.string() + "\" &";
      std::system(command.c_str());
 diff --git a/recompui/src/config/ui_config_tab_graphics.cpp b/recompui/src/config/ui_config_tab_graphics.cpp
-index 7ec39a1..60c5d53 100644
+index 7ec39a1..e204b6e 100644
 --- a/recompui/src/config/ui_config_tab_graphics.cpp
 +++ b/recompui/src/config/ui_config_tab_graphics.cpp
 @@ -29,6 +29,10 @@ namespace recompui {
@@ -87,6 +87,15 @@ index 7ec39a1..60c5d53 100644
          };
  
          enum class DownsamplingOption {
+@@ -324,7 +328,7 @@ namespace recompui {
+                 "Framerate",
+                 get_framerate_text(60),
+                 refresh_rate_options,
+-                ultramodern::renderer::RefreshRate::Display
++                ultramodern::renderer::RefreshRate::Manual
+             );
+ 
+             config.add_number_option(
 diff --git a/recompui/src/elements/ui_element.cpp b/recompui/src/elements/ui_element.cpp
 index 4517152..b1288e0 100644
 --- a/recompui/src/elements/ui_element.cpp
@@ -137,7 +146,7 @@ index 34eec3f..4fe80cc 100644
      friend ContextId create_context(const std::filesystem::path& path);
      friend ContextId create_context();
 diff --git a/recompui/src/renderer/rt64_render_context.cpp b/recompui/src/renderer/rt64_render_context.cpp
-index 25ce0c6..990455b 100644
+index 25ce0c6..fa5d46c 100644
 --- a/recompui/src/renderer/rt64_render_context.cpp
 +++ b/recompui/src/renderer/rt64_render_context.cpp
 @@ -1,4 +1,11 @@
@@ -234,14 +243,14 @@ index 25ce0c6..990455b 100644
      }
  }
  
-+// A pack that comes with the program, under every one the player installs. Empty for none.
++// The packs that come with the program, each over the one before, under every one the player installs.
 +static std::mutex base_texture_pack_mutex;
-+static std::filesystem::path base_texture_pack;
++static std::vector<std::filesystem::path> base_texture_packs;
 +
-+void renderer::set_base_texture_pack(const std::filesystem::path& path) {
++void renderer::set_base_texture_packs(std::vector<std::filesystem::path> paths) {
 +    {
 +        std::lock_guard lock{ base_texture_pack_mutex };
-+        base_texture_pack = path;
++        base_texture_packs = std::move(paths);
 +    }
 +    trigger_texture_pack_update();
 +}
@@ -254,11 +263,11 @@ index 25ce0c6..990455b 100644
          // Build the path list from the sorted mod list.
          std::vector<RT64::ReplacementDirectory> replacement_directories;
 -        replacement_directories.reserve(enabled_texture_packs.size());
-+        replacement_directories.reserve(enabled_texture_packs.size() + 1);
++        replacement_directories.reserve(enabled_texture_packs.size() + 2);
 +        {
 +            std::lock_guard lock{ base_texture_pack_mutex };
-+            if (!base_texture_pack.empty()) {
-+                replacement_directories.emplace_back(RT64::ReplacementDirectory(base_texture_pack));
++            for (const std::filesystem::path& path : base_texture_packs) {
++                replacement_directories.emplace_back(RT64::ReplacementDirectory(path));
 +            }
 +        }
          for (const std::string &mod_id : sorted_texture_packs) {

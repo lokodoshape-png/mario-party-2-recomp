@@ -88,7 +88,7 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
         File program = new File(getFilesDir(), "program");
         try {
             installAssets(program);
-            forgetOldFilter();
+            forgetOldDefaults();
             // RecompFrontend keeps the ROM, the saves, the settings and the mods in APP_FOLDER_PATH's folder.
             Os.setenv("APP_FOLDER_PATH", getFilesDir().getAbsolutePath(), true);
             Os.setenv("MP_PROGRAM_DIR", program.getAbsolutePath(), true);
@@ -116,6 +116,22 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
         ((InputManager) getSystemService(Context.INPUT_SERVICE)).registerInputDeviceListener(this, handler);
         lookForGamepads();
         handler.post(readState);
+    }
+
+    @Override
+    protected void onPause() {
+        if (menu != null) {
+            menu.inFront(false);
+        }
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (menu != null) {
+            menu.inFront(true);
+        }
     }
 
     @Override
@@ -453,21 +469,27 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
         }
     }
 
-    // Versions before the start menu saved Texture Filtering's Nearest, the default then, as if it were chosen: once, it
-    // goes back to today's default.
-    private void forgetOldFilter() {
+    // The settings' file holds the defaults of the version that wrote it as if they were chosen. Texture Filtering's was
+    // Nearest before the start menu, and Framerate's was the screen's own, 120 on many phones: once each, they go to
+    // today's, which is 60 (the pictures shown a second, not the game's speed).
+    private void forgetOldDefaults() {
+        forgetOldDefault("filter", "\"Nearest\"", "\"Original\"");
+        forgetOldDefault("framerate", "\"Display\"", "\"Manual\"");
+    }
+
+    private void forgetOldDefault(String upgrade, String old, String now) {
         android.content.SharedPreferences preferences = getSharedPreferences("upgrades", MODE_PRIVATE);
         File file = new File(getFilesDir(), "graphics.json");
-        if (preferences.getBoolean("filter", false)) {
+        if (preferences.getBoolean(upgrade, false)) {
             return;
         }
-        preferences.edit().putBoolean("filter", true).apply();
+        preferences.edit().putBoolean(upgrade, true).apply();
         if (!file.exists()) {
             return;
         }
         try {
             String text = new String(java.nio.file.Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
-            java.nio.file.Files.write(file.toPath(), text.replaceAll("\"Nearest\"", "\"Original\"").getBytes(StandardCharsets.UTF_8));
+            java.nio.file.Files.write(file.toPath(), text.replace(old, now).getBytes(StandardCharsets.UTF_8));
         } catch (IOException e) {
             Log.w(TAG, "Couldn't change the settings", e);
         }
