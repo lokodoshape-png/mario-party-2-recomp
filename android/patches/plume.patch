@@ -14,7 +14,7 @@ index c855cde..fa81489 100644
  
          // Only valid if displayTiming is enabled in capabilities.
 diff --git a/plume_vulkan.cpp b/plume_vulkan.cpp
-index e1c81e8..69b688b 100644
+index e1c81e8..daf32bf 100644
 --- a/plume_vulkan.cpp
 +++ b/plume_vulkan.cpp
 @@ -854,6 +854,8 @@ namespace plume {
@@ -326,7 +326,24 @@ index e1c81e8..69b688b 100644
          vkCmdBindDescriptorSets(vk, bindPoint, pipelineLayout->vk, setIndex, 1, &interfaceSet->vk, 0, nullptr);
      }
  
-@@ -3844,6 +4059,26 @@ namespace plume {
+@@ -3651,11 +3866,14 @@ namespace plume {
+         submitInfo.pCommandBuffers = commandBuffers.data();
+         submitInfo.commandBufferCount = uint32_t(commandBuffers.size());
+ 
+-        const VkPipelineStageFlags waitStages = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
++        // Every stage waits: what a semaphore holds back can be a compute shader (RT64's texture decode, of what another
++        // queue copies) as well as a render target, and one wait stage counts for each semaphore.
++        thread_local std::vector<VkPipelineStageFlags> waitStages;
++        waitStages.assign(waitSemaphoreVector.size(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
+         if (!waitSemaphoreVector.empty()) {
+             submitInfo.pWaitSemaphores = waitSemaphoreVector.data();
+             submitInfo.waitSemaphoreCount = uint32_t(waitSemaphoreVector.size());
+-            submitInfo.pWaitDstStageMask = &waitStages;
++            submitInfo.pWaitDstStageMask = waitStages.data();
+         }
+ 
+         if (!signalSemaphoreVector.empty()) {
+@@ -3844,6 +4062,26 @@ namespace plume {
              return;
          }
  
@@ -353,7 +370,7 @@ index e1c81e8..69b688b 100644
          // Check for extensions.
          uint32_t extensionCount;
          vkEnumerateDeviceExtensionProperties(physicalDevice, nullptr, &extensionCount, nullptr);
-@@ -3954,6 +4189,16 @@ namespace plume {
+@@ -3954,6 +4192,16 @@ namespace plume {
          deviceFeatures.pNext = featuresChain;
          vkGetPhysicalDeviceFeatures2(physicalDevice, &deviceFeatures);
  
@@ -370,7 +387,36 @@ index e1c81e8..69b688b 100644
          // Check for properties.
          if (rayTracingFound) {
              rtPipelineProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR;
-@@ -4191,6 +4436,15 @@ namespace plume {
+@@ -4065,6 +4313,19 @@ namespace plume {
+         pickFamilyQueue(RenderCommandListType::COMPUTE, VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT);
+         pickFamilyQueue(RenderCommandListType::COPY, VK_QUEUE_TRANSFER_BIT);
+ 
++#   if defined(__ANDROID__)
++        // One queue for everything, so a barrier orders all that came before it: a texture isn't moved between queue
++        // families, which takes an ownership transfer nothing here does, and a phone's GPU gains nothing from a second.
++        fprintf(stderr, "[plume] %u queue families, the direct one %u\n", queueFamilyCount, queueFamilyIndices[toFamilyIndex(RenderCommandListType::DIRECT)]);
++        queueFamilyUsed.assign(queueFamilyCount, false);
++        queueFamilyUsed[queueFamilyIndices[toFamilyIndex(RenderCommandListType::DIRECT)]] = true;
++        queueFamilyIndices[toFamilyIndex(RenderCommandListType::COMPUTE)] = queueFamilyIndices[toFamilyIndex(RenderCommandListType::DIRECT)];
++        queueFamilyIndices[toFamilyIndex(RenderCommandListType::COPY)] = queueFamilyIndices[toFamilyIndex(RenderCommandListType::DIRECT)];
++        const uint32_t maxQueuesPerFamily = 1;
++#   else
++        const uint32_t maxQueuesPerFamily = MaxQueuesPerFamilyCount;
++#   endif
++
+         // Create the struct to store the virtual queues.
+         queueFamilies.resize(queueFamilyCount);
+ 
+@@ -4076,7 +4337,7 @@ namespace plume {
+             if (queueFamilyUsed[i]) {
+                 VkDeviceQueueCreateInfo queueCreateInfo = {};
+                 queueCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+-                queueCreateInfo.queueCount = std::min(queueFamilyProperties[i].queueCount, MaxQueuesPerFamilyCount);
++                queueCreateInfo.queueCount = std::min(queueFamilyProperties[i].queueCount, maxQueuesPerFamily);
+                 queueCreateInfo.queueFamilyIndex = i;
+                 queueCreateInfo.pQueuePriorities = queuePriorities.data();
+                 queueCreateInfos.emplace_back(queueCreateInfo);
+@@ -4191,6 +4452,15 @@ namespace plume {
          capabilities.displayTiming = supportedOptionalExtensions.find(VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME) != supportedOptionalExtensions.end();
          capabilities.maxTextureSize = physicalDeviceProperties.limits.maxImageDimension2D;
          capabilities.preferHDR = memoryHeapSize > (512 * 1024 * 1024);
@@ -386,7 +432,7 @@ index e1c81e8..69b688b 100644
          capabilities.dynamicDepthBias = true;
          capabilities.queryPools = true;
          capabilities.uma = (description.type == RenderDeviceType::INTEGRATED) && hasHostVisibleDeviceLocalMemory;
-@@ -4544,6 +4798,18 @@ namespace plume {
+@@ -4544,6 +4814,18 @@ namespace plume {
              return;
          }
  

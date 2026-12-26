@@ -11,4 +11,5 @@
     <string name="edit_reset">Restaurar</string>
     <string name="edit_done">Concluir</string>
     <string name="edit_log">Enviar o registro do app</string>
+    <string name="log_file">MarioParty2-registro.txt</string>
 </resources>

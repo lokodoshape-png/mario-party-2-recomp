@@ -12,4 +12,5 @@
     <string name="edit_reset">Reset</string>
     <string name="edit_done">Done</string>
     <string name="edit_log">Share the app\'s log</string>
+    <string name="log_file">MarioParty2-log.txt</string>
 </resources>

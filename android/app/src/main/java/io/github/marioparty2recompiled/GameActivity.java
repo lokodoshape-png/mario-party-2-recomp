@@ -2,6 +2,9 @@ package io.github.marioparty2recompiled;
 
 import android.app.Activity;
 import android.content.ClipData;
+import android.content.ContentResolver;
+import android.content.ContentUris;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ActivityInfo;
@@ -13,6 +16,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.system.ErrnoException;
 import android.system.Os;
@@ -65,6 +69,7 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
 
     @Override
     protected void onCreate(Bundle state) {
+        saveLog(); // the last run's, if it ended in a crash: the native side starts the file over
         File program = new File(getFilesDir(), "program");
         try {
             installAssets(program);
@@ -91,6 +96,12 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
         ((InputManager) getSystemService(Context.INPUT_SERVICE)).registerInputDeviceListener(this, handler);
         lookForGamepads();
         handler.post(readState);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        saveLog();
     }
 
     @Override
@@ -166,9 +177,8 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
         return new File(getFilesDir(), "log.txt");
     }
 
-    // What the native side printed since the app started, to whoever the player picks: there is no other way to it on a
-    // phone.
-    void shareLog() {
+    // The end of what the native side printed since the app started, under the app's version and the phone's model.
+    private String logText() {
         String log;
         try (RandomAccessFile file = new RandomAccessFile(logFile(), "r")) {
             long length = Math.min(file.length(), 60000);
@@ -179,10 +189,48 @@ public class GameActivity extends SDLActivity implements InputManager.InputDevic
         } catch (IOException e) {
             log = e.toString();
         }
+        return BuildConfig.VERSION_NAME + ", " + Build.MANUFACTURER + " " + Build.MODEL + ", Android "
+            + Build.VERSION.RELEASE + "\n" + log;
+    }
+
+    // The log as a file in Downloads, one that each run writes over: there is no other way to it on a phone.
+    private void saveLog() {
+        if (Build.VERSION.SDK_INT < 29 || !logFile().exists()) {
+            return;
+        }
+        String name = getString(R.string.log_file);
+        ContentResolver resolver = getContentResolver();
+        Uri downloads = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+        try {
+            Uri uri = null;
+            try (Cursor cursor = resolver.query(downloads, new String[] { MediaStore.MediaColumns._ID },
+                    MediaStore.MediaColumns.DISPLAY_NAME + "=?", new String[] { name }, null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    uri = ContentUris.withAppendedId(downloads, cursor.getLong(0));
+                }
+            }
+            if (uri == null) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, "text/plain");
+                uri = resolver.insert(downloads, values);
+            }
+            if (uri == null) {
+                return;
+            }
+            try (OutputStream out = resolver.openOutputStream(uri, "wt")) {
+                out.write(logText().getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (IOException | RuntimeException e) {
+            Log.w(TAG, "Couldn't save the log", e);
+        }
+    }
+
+    // The log to whoever the player picks.
+    void shareLog() {
         Intent intent = new Intent(Intent.ACTION_SEND);
         intent.setType("text/plain");
-        intent.putExtra(Intent.EXTRA_TEXT, BuildConfig.VERSION_NAME + ", " + Build.MANUFACTURER + " " + Build.MODEL
-            + ", Android " + Build.VERSION.RELEASE + "\n" + log);
+        intent.putExtra(Intent.EXTRA_TEXT, logText());
         startActivity(Intent.createChooser(intent, getString(R.string.edit_log)));
     }
 
