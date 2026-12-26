@@ -2814,17 +2814,24 @@ void widescreen_model_queued(u8* data) {
 // hook calls this with the projected place between the projection and the test: its X moved toward the middle by as far
 // as the window reaches past 4:3's edges, so it is hidden 50 units past the window's, and at 4:3 left where it was. Not
 // past the middle, which the test never hides.
+//
+// A model can be longer than those 50 units from its middle, and than the 20 past the top: Western Land's steamer and its
+// tender went from sight whole while half of them still showed, the more so at a high resolution, with no TV's edge
+// over it. So a model is given BOARD_MODEL_REACH more on every side, at 4:3 too, where it only is drawn a moment longer.
+#define BOARD_MODEL_REACH 90.0f
+
+static f32 toward(f32 value, f32 middle, f32 by) {
+    if (value > middle) {
+        return (value - by > middle) ? value - by : middle;
+    }
+    return (value + by < middle) ? value + by : middle;
+}
+
 void widescreen_board_shown(f32* screen) {
     f32 past = 120.0f * play_aspect_ratio() - 160.0f;
 
-    if (past <= 0.0f) {
-        return;
-    }
-    if (screen[0] > 160.0f) {
-        screen[0] = (screen[0] - past > 160.0f) ? screen[0] - past : 160.0f;
-    } else {
-        screen[0] = (screen[0] + past < 160.0f) ? screen[0] + past : 160.0f;
-    }
+    screen[0] = toward(screen[0], 160.0f, BOARD_MODEL_REACH + ((past > 0.0f) ? past : 0.0f));
+    screen[1] = toward(screen[1], 120.0f, BOARD_MODEL_REACH);
 }
 
 // A Bowser Space's (0x53) text box. The game opens Bowser's first line at y 45 of 240, above his eyes, and each of his

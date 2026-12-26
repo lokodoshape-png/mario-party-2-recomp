@@ -96,10 +96,15 @@ endif()
 include(${CMAKE_SOURCE_DIR}/lib/N64Recomp-browser/patches/apply.cmake)
 n64recomp_browser_apply_patches(${CMAKE_SOURCE_DIR}/lib)
 
-if (ANDROID)
-    # The Android app (android/, docs/android.md). Its changes to the same checkouts, over those patches; SDL2 and
-    # FreeType, which the NDK has none of; and libmain.so in pages of 16 KB, as Android 15's devices can have.
+if (NOT EMSCRIPTEN)
+    # This port's changes to the same checkouts, over those patches (android/patches, docs/android.md): what the code in
+    # src/ needs on the desktop too.
     include(${CMAKE_SOURCE_DIR}/android/patches/apply.cmake)
+endif()
+
+if (ANDROID)
+    # The Android app (android/, docs/android.md): SDL2,
+    # which the NDK has none of, and libmain.so in pages of 16 KB, as Android 15's devices can have.
     add_link_options(-Wl,-z,max-page-size=16384)
     set(SDL_STATIC OFF CACHE BOOL "" FORCE)
     set(SDL_TEST OFF CACHE BOOL "" FORCE)
@@ -110,6 +115,10 @@ if (ANDROID)
     file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/sdl_include)
     file(CREATE_LINK ${SDL2_INCLUDE_DIRS} ${CMAKE_BINARY_DIR}/sdl_include/SDL2 SYMBOLIC)
     include_directories(${SDL2_INCLUDE_DIRS} ${CMAKE_BINARY_DIR}/sdl_include)
+endif()
+
+if (ANDROID OR MINGW)
+    # FreeType from its source: the NDK has none, and Windows' in RecompFrontend is for Microsoft's linker.
     foreach (lib ZLIB BZIP2 PNG HARFBUZZ BROTLI)
         set(FT_DISABLE_${lib} ON CACHE BOOL "" FORCE)
     endforeach()
@@ -258,7 +267,9 @@ if (NOT MP_PATCHES_PREBUILT)
 
     # The recompiler runs where the build does: for the page that is tools/recompile.sh's native N64Recomp, not the
     # runtime's target, which Emscripten would build for the browser.
-    if (EMSCRIPTEN)
+    if (WIN32 AND CMAKE_CROSSCOMPILING)
+        set(MP_N64RECOMP ${CMAKE_SOURCE_DIR}/build/n64recomp/N64Recomp)
+    elseif (EMSCRIPTEN)
         set(MP_N64RECOMP ${CMAKE_SOURCE_DIR}/build/n64recomp/N64Recomp)
         # The patches call the game's functions: undeclared, a call links to a trap in WebAssembly.
         target_compile_options(PatchesLib PRIVATE -Werror=implicit-function-declaration
@@ -432,17 +443,24 @@ if (WIN32)
 
     # A dev build (Debug, RelWithDebInfo) opens a console beside the window for its log; Release, which
     # tools/release.sh builds for players, is a windowed program only.
-    set_target_properties(
-        MarioParty2Recompiled
-        PROPERTIES
-            LINK_FLAGS_DEBUG "/SUBSYSTEM:CONSOLE"
-            LINK_FLAGS_RELEASE "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup"
-            LINK_FLAGS_RELWITHDEBINFO "/SUBSYSTEM:CONSOLE"
-            LINK_FLAGS_MINSIZEREL "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup"
-    )
+    if (MINGW)
+        # tools/mingw/toolchain.cmake. The C++ library and the threads' go in the program: no DLL of theirs to carry.
+        # dxcompiler.lib asks for Microsoft's C libraries, which MinGW's stand in for.
+        target_link_options(MarioParty2Recompiled PRIVATE -static
+            -Wl,-Xlink=-nodefaultlib:libcmt -Wl,-Xlink=-nodefaultlib:oldnames $<$<CONFIG:Release>:-mwindows>)
+    else()
+        set_target_properties(
+            MarioParty2Recompiled
+            PROPERTIES
+                LINK_FLAGS_DEBUG "/SUBSYSTEM:CONSOLE"
+                LINK_FLAGS_RELEASE "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup"
+                LINK_FLAGS_RELWITHDEBINFO "/SUBSYSTEM:CONSOLE"
+                LINK_FLAGS_MINSIZEREL "/SUBSYSTEM:WINDOWS /ENTRY:mainCRTStartup"
+        )
+    endif()
 
     target_sources(MarioParty2Recompiled PRIVATE ${CMAKE_SOURCE_DIR}/icons/app.rc)
-    target_link_libraries(MarioParty2Recompiled PRIVATE SDL2 Winmm.lib)
+    target_link_libraries(MarioParty2Recompiled PRIVATE SDL2 winmm)
     add_compile_definitions(NOMINMAX)
 endif()
 
@@ -464,6 +482,9 @@ if (CMAKE_SYSTEM_NAME MATCHES "Linux")
     target_include_directories(MarioParty2Recompiled PRIVATE ${SDL2_INCLUDE_DIRS})
 
     find_package(Freetype REQUIRED)
+    if (MINGW)
+        set(FREETYPE_LIBRARIES Freetype::Freetype)
+    endif()
     include_directories(${FREETYPE_LIBRARIES})
     target_link_libraries(MarioParty2Recompiled PRIVATE ${FREETYPE_LIBRARIES} SDL2::SDL2)
 

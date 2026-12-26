@@ -116,6 +116,77 @@ static void load() {
 
 static bool shown = false;
 
+// The words in big letters the game keeps in its data in the message font's codes ('=' is a hyphen there and \xC4 an
+// exclamation mark), where each is, and in Portuguese, in the letters the big ones have. A word of the main code has the
+// room its place has, some drawn as long as they are; an overlay's keeps its length, which its code can count on.
+struct BigWord {
+    uint32_t address;
+    const char* original;
+    const char* translation;
+};
+static constexpr BigWord main_words[] = {
+    { 0x800D2CAC, " ITEM  GAME ", "JOGO DE ITEM" },
+    { 0x800D2CBC, " BATTLE GAME", "JOGO BATALHA" },
+    { 0x800D2CCC, "1PLAYER GAME", " 1 JOGADOR  " },
+    { 0x800D2CDC, " 2  VS  2  GAME", "  2 CONTRA 2   " },
+    { 0x800D2CEC, " 1  VS  3  GAME", "  1 CONTRA 3   " },
+    { 0x800D2CFC, "4=PLAYER GAME", " 4 JOGADORES " },
+    { 0x800D2D0C, "TURN", "FINAL" },
+    { 0x800D2D14, "TURNS", "RODADAS" },
+    { 0x800D2D1C, "LAST", "MAIS" },
+    { 0x800D2FD4, "WORLD", "MUNDO" },
+    { 0x800D325C, "START", "VALENDO" },
+    { 0x800D32D4, "  ALL  ", "A TURMA" },
+    { 0x800D330C, "WON\xC4 ", "VENCE" },
+    { 0x800D3328, "LOSES", "PERDE" },
+    { 0x800D3344, "GREAT\xC4", "LEGAL\xC4" },
+    { 0x800D3368, "NEW", "SEU" },
+    { 0x800D336C, "RECORD", "RECORDE" },
+    { 0x800D33A4, "READY", "PRONTO" },
+    { 0x800D33AC, "GO\xC4", "VAI" },
+    { 0x800D3478, "GOT", "TEM" },
+};
+static constexpr BigWord overlay_words[] = {
+    { 0x8010D9C8, "  ALL  ", "A TURMA" },
+    { 0x8010DA00, "WON\xC4 ", "VENCE" },
+    { 0x8010DA38, "%d=WIN MATCH", "VENCE COM %d" },
+    { 0x801087A4, "RESULTS", " PLACAR" },
+    { 0x80107800, "RESULTS", " PLACAR" },
+    { 0x80106AA0, "YOU ARE THE WINNER", "  SHOW DE BOLA\xC4   " },
+};
+
+// Whether it is there: an overlay's place is another's data in another overlay.
+static void translate_big_word(uint8_t* rdram, const BigWord& word) {
+    gpr at = (gpr)(int32_t)word.address;
+    for (size_t i = 0; i <= strlen(word.original); i++) {
+        if (MEM_B(i, at) != (int8_t)word.original[i]) {
+            return;
+        }
+    }
+    for (size_t i = 0; i <= strlen(word.translation); i++) {
+        MEM_B(i, at) = word.translation[i];
+    }
+}
+
+extern "C" void recomp_overlay_words(uint8_t* rdram, recomp_context*) {
+    for (const BigWord& word : overlay_words) {
+        if (shown) {
+            translate_big_word(rdram, word);
+        }
+    }
+}
+
+// A board's "LAST 5 TURNS" (func_8004F5E8_501E8), and "LAST TURN" with no more after it: the first word, by how many are
+// left, which the words' order in Portuguese changes.
+extern "C" void mp_game_last_turns(uint8_t* rdram) {
+    if (shown) {
+        const char* word = MEM_W(0, (gpr)(int32_t)0x800DF944) == 0 ? "RODADA" : "MAIS";
+        for (size_t i = 0; i <= strlen(word); i++) {
+            MEM_B(i, (gpr)(int32_t)0x800D2D1C) = word[i];
+        }
+    }
+}
+
 // Shift JIS's wide letters as ASCII, one a character; what isn't one is 0x7F.
 static std::string read_word(uint8_t* rdram, gpr text) {
     std::string word;
@@ -158,6 +229,16 @@ void mp_game_text::init(uint8_t* rdram, recomp_context*) {
     }
     for (size_t i = 0; shown && i < big_codes.size(); i++) {
         MEM_B(i, big_table) = big_codes[i];
+    }
+    for (const BigWord& word : main_words) {
+        if (shown) {
+            translate_big_word(rdram, word);
+        }
+    }
+    // Where the middles of "LAST", "TURNS", the number, and "LAST" and "TURN" alone are, for the longer words.
+    static constexpr int turns_middles[] = { 52, 215, 112, 84, 225 };
+    for (int i = 0; shown && i < 5; i++) {
+        MEM_H(i * 4, (gpr)(int32_t)0x800CC0C4) = turns_middles[i];
     }
     for (int i = 0; shown && i < prompt_count; i++) {
         int kept;

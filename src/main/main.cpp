@@ -436,9 +436,19 @@ static std::string game_thread_name(const OSThread* t) {
 // needs nobody at the window. Needs the ROM already stored.
 static bool autoboot = false;
 
+// Whether the menus are in Portuguese, and the game's text too where there is a translation of it: MP_LANGUAGE=pt, which
+// the Android app sets from its own option, and with no MP_LANGUAGE the system's language.
 static bool in_portuguese() {
-    const char* language = getenv("MP_LANGUAGE");
-    return language != nullptr && strcmp(language, "pt") == 0;
+    static const bool portuguese = [] {
+        if (const char* language = getenv("MP_LANGUAGE")) {
+            return strcmp(language, "pt") == 0;
+        }
+        SDL_Locale* locales = SDL_GetPreferredLocales();
+        const bool first = locales != nullptr && locales->language != nullptr && strcmp(locales->language, "pt") == 0;
+        SDL_free(locales);
+        return first;
+    }();
+    return portuguese;
 }
 
 // The texture packs that came with the program, if this build has them: no build of the repo does, as their pictures come
@@ -643,10 +653,7 @@ int main(int argc, char** argv) {
     recompinput::players::set_single_player_mode(false);
     recompinput::players::set_player_count_range(1, 4);
 
-    // MP_LANGUAGE=pt: the menus in Portuguese, and the game's text too where there is a translation of it. The Android
-    // app sets it from its own language option; without it everything is in English.
-    const char* language = getenv("MP_LANGUAGE");
-    const bool portuguese = language != nullptr && strcmp(language, "pt") == 0;
+    const bool portuguese = in_portuguese();
     mp_menu_text::set_portuguese(portuguese);
     mp_game_text::set_enabled(portuguese);
 

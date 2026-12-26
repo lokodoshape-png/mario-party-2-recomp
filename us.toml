@@ -82,6 +82,12 @@ func = "func_8008D4DC_8E0DC"
 before_vram = 0x8008D51C
 text = "{ void mp_game_word_end(uint8_t*); mp_game_word_end(rdram); }"
 
+# A board's count of the turns left, in the order another language has it (src/game/game_text.cpp).
+[[patches.hook]]
+func = "func_8004F5E8_501E8"
+before_vram = 0x8004F5E8
+text = "{ void mp_game_last_turns(uint8_t*); mp_game_last_turns(rdram); }"
+
 # The big letters with accents, as the game loads their sheet.
 [[patches.hook]]
 func = "func_8006ADC4_6B9C4"

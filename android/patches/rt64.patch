@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index b7b0030..6f938a7 100644
+index b7b0030..b3b5abd 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -14,6 +14,7 @@ option(RT64_STATIC "Build RT64 as a static library" OFF)
@@ -10,7 +10,21 @@ index b7b0030..6f938a7 100644
  option(RT64_PACKED_RSP_INPUTS "Gather the RSP compute shaders' inputs into one buffer on every device, as WebGPU's 8 storage buffers per stage need; to test that path" OFF)
  option(RT64_FLIPPED_RECT_HIGH_RES "Sample a high-res replacement on a rect drawn backwards on the texel the RDP picks, not one native pixel behind it (always on with Emscripten)" OFF)
  option(RT64_UNEVEN_FRAME_RATES "Interpolate a game whose last frames took an uneven number of VIs (the slowest at most twice the fastest) at the rate of the fastest, not leave it uninterpolated (always on with Emscripten)" OFF)
-@@ -95,7 +96,8 @@ elseif (APPLE)
+@@ -73,7 +74,12 @@ function(preprocess INFILE OUTFILE OPTIONS)
+ endfunction()
+ 
+ if (WIN32)
+-    set (DXC "${PROJECT_SOURCE_DIR}/src/contrib/dxc/bin/x64/dxc.exe")
++    if (CMAKE_CROSSCOMPILING)
++        # Windows' program built on Linux: Linux's dxc, which signs DXIL too.
++        set (DXC "LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/src/contrib/dxc/lib/x64" "${PROJECT_SOURCE_DIR}/src/contrib/dxc/bin/x64/dxc-linux")
++    else()
++        set (DXC "${PROJECT_SOURCE_DIR}/src/contrib/dxc/bin/x64/dxc.exe")
++    endif()
+     add_compile_definitions(
+         NOMINMAX
+         __PRFCHWINTRIN_H
+@@ -95,7 +101,8 @@ elseif (APPLE)
          set (SPIRVCROSS "DYLD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/src/contrib/spirv-cross/lib/arm64:$ENV{DYLD_LIBRARY_PATH}" "${PROJECT_SOURCE_DIR}/src/contrib/spirv-cross/bin/arm64/spirv-cross")
      endif()
  else()
@@ -20,15 +34,15 @@ index b7b0030..6f938a7 100644
          set (DXC "LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/src/contrib/dxc/lib/x64" "${PROJECT_SOURCE_DIR}/src/contrib/dxc/bin/x64/dxc-linux")
      else()
          set (DXC "LD_LIBRARY_PATH=${PROJECT_SOURCE_DIR}/src/contrib/dxc/lib/arm64" "${PROJECT_SOURCE_DIR}/src/contrib/dxc/bin/arm64/dxc-linux")
-@@ -127,10 +129,22 @@ set(ZSTD_LEGACY_SUPPORT OFF)
+@@ -127,10 +134,22 @@ set(ZSTD_LEGACY_SUPPORT OFF)
  set(ZSTD_BUILD_STATIC ON)
  set(ZSTD_BUILD_SHARED OFF)
  
 -add_subdirectory(src/tools/file_to_c)
-+if (ANDROID)
++if (ANDROID OR (WIN32 AND CMAKE_CROSSCOMPILING))
 +    # file_to_c runs on the build machine: one built for it (tools/build_android.sh), under the target's name.
 +    if (NOT EXISTS "${RT64_FILE_TO_C}")
-+        message(FATAL_ERROR "An Android build needs -DRT64_FILE_TO_C=<a file_to_c built for this machine>.")
++        message(FATAL_ERROR "A build for another system needs -DRT64_FILE_TO_C=<a file_to_c built for this machine>.")
 +    endif()
 +    add_executable(file_to_c IMPORTED GLOBAL)
 +    set_target_properties(file_to_c PROPERTIES IMPORTED_LOCATION "${RT64_FILE_TO_C}")
@@ -45,7 +59,7 @@ index b7b0030..6f938a7 100644
      add_subdirectory(src/contrib/nativefiledialog-extended)
  endif()
  add_subdirectory(src/contrib/zstd/build/cmake)
-@@ -226,8 +240,26 @@ function(add_dxc_command OUTPUT FILENAME)
+@@ -226,8 +245,26 @@ function(add_dxc_command OUTPUT FILENAME)
      endif()
  endfunction()
  
@@ -73,7 +87,7 @@ index b7b0030..6f938a7 100644
      add_custom_command(OUTPUT ${OUTNAME}.spirv.c
          COMMAND file_to_c ${OUTNAME}.spv ${TARGET_NAME}BlobSPIRV ${OUTNAME}.spirv.c ${OUTNAME}.spirv.h
          DEPENDS ${OUTNAME}.spv file_to_c
-@@ -404,6 +436,7 @@ function(build_vertex_shader_spec_constants TARGETOBJ SHADERNAME)
+@@ -404,6 +441,7 @@ function(build_vertex_shader_spec_constants TARGETOBJ SHADERNAME)
  endfunction()
  
  function(build_compute_shader TARGETOBJ SHADERNAME)
@@ -81,7 +95,7 @@ index b7b0030..6f938a7 100644
      build_shader(${TARGETOBJ} ${SHADERNAME} "${DXC_CS_OPTS}" ${ARGN})
  endfunction()
  
-@@ -421,6 +454,10 @@ elseif (EMSCRIPTEN)
+@@ -421,6 +459,10 @@ elseif (EMSCRIPTEN)
      add_compile_options("-sUSE_SDL=2")
      set(SDL2_LIBRARIES "-sUSE_SDL=2")
      set(SDL2_INCLUDE_DIRS "${EMSCRIPTEN_SYSROOT}/include/SDL2")
@@ -92,7 +106,7 @@ index b7b0030..6f938a7 100644
  else()
      find_package(SDL2 REQUIRED)
  endif()
-@@ -678,15 +715,17 @@ endif()
+@@ -678,15 +720,17 @@ endif()
  
  # Add common libraries.
  target_link_libraries(rt64 re-spirv)
@@ -113,7 +127,25 @@ index b7b0030..6f938a7 100644
  
  # Add any Apple-specific source files and libraries
  if (APPLE)
-@@ -784,6 +823,25 @@ if (NOT RT64_WGSL)
+@@ -707,10 +751,14 @@ if (WIN32)
+     )
+     target_link_libraries(rt64
+         delayimp.lib
+-        D3D12
+-        DXGI
+-        Shcore.lib
++        d3d12
++        dxgi
++        shcore
+         ${PROJECT_SOURCE_DIR}/src/contrib/dxc/lib/x64/dxcompiler.lib)
++    if (MINGW)
++        # What the sources ask Microsoft's linker for with a pragma.
++        target_link_libraries(rt64 dwmapi d3dcompiler)
++    endif()
+ 
+     target_include_directories(rt64 PRIVATE ${zstd_SOURCE_DIR}/lib)
+ endif()
+@@ -784,6 +832,25 @@ if (NOT RT64_WGSL)
      build_shader_spirv(rt64 "src/shaders/PostBlendDitherNoisePS.hlsl" "${DXC_PS_OPTS}" "src/shaders/PostBlendDitherNoiseSubPSPerDraw.hlsl" "-D SUB_MODE" ${PER_DRAW})
      build_shader_spirv(rt64 "src/shaders/PostBlendDitherNoisePS.hlsl" "${DXC_PS_OPTS}" "src/shaders/PostBlendDitherNoiseSubNegativePSPerDraw.hlsl" "-D SUB_MODE" "-D NEGATIVE_MODE" ${PER_DRAW})
      build_shader_spirv(rt64 "src/shaders/DebugPS.hlsl" "${DXC_PS_OPTS}" "src/shaders/DebugPSPerDraw.hlsl" ${PER_DRAW})
@@ -139,6 +171,19 @@ index b7b0030..6f938a7 100644
  endif()
  
  # Prebuilt shaders for WebGPU. A game that sets RT64_PREBUILT_SHADER_LIST to a list of the shader descriptions it uses
+diff --git a/src/common/rt64_tmem_hasher.h b/src/common/rt64_tmem_hasher.h
+index d80053d..e19887c 100644
+--- a/src/common/rt64_tmem_hasher.h
++++ b/src/common/rt64_tmem_hasher.h
+@@ -25,7 +25,7 @@ static unsigned bitScanForward64(uint64_t val) {
+         __assume(0);
+     }
+ #endif
+-#elif defined(__GNUC__) && (__GNUC__ >= 4) && (defined(__LP64__) || defined(__wasm__))
++#elif defined(__GNUC__) && (__GNUC__ >= 4) && (defined(__LP64__) || defined(__wasm__) || defined(_WIN64))
+     return (unsigned)__builtin_ctzll(val);
+ #elif defined(__ICCARM__)
+     return (unsigned)__builtin_ctzll(val);
 diff --git a/src/gui/rt64_file_dialog.cpp b/src/gui/rt64_file_dialog.cpp
 index ed1138c..28da020 100644
 --- a/src/gui/rt64_file_dialog.cpp
@@ -274,6 +319,20 @@ index 34162e2..c175bb2 100644
          }
  
          if (!usePerDrawTextures && (createSet || (descriptorTextureReplacementMapEnabled != textureCacheReplacementMapEnabled))) {
+diff --git a/src/render/rt64_optimus.cpp b/src/render/rt64_optimus.cpp
+index 348aa52..db52706 100644
+--- a/src/render/rt64_optimus.cpp
++++ b/src/render/rt64_optimus.cpp
+@@ -8,7 +8,7 @@
+ 
+ extern "C" {
+     // Exporting this flag indicates to the NVIDIA driver that it should prefer using the high performance device.
+-    _declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
++    __declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
+ }
+ 
+ #endif
+\ No newline at end of file
 diff --git a/src/render/rt64_raster_shader.cpp b/src/render/rt64_raster_shader.cpp
 index 055b361..c13f3ac 100644
 --- a/src/render/rt64_raster_shader.cpp
@@ -328,8 +387,26 @@ index 055b361..c13f3ac 100644
              VSBlob = VS.data;
              PSBlob = PS.data;
              VSBlobSize = uint32_t(VS.size);
+diff --git a/src/render/rt64_shader_compiler.cpp b/src/render/rt64_shader_compiler.cpp
+index 82984ed..bcb8f48 100644
+--- a/src/render/rt64_shader_compiler.cpp
++++ b/src/render/rt64_shader_compiler.cpp
+@@ -9,6 +9,13 @@
+ 
+ #include "common/rt64_common.h"
+ 
++#if defined(__MINGW32__)
++// MinGW's __uuidof reads these, not the __declspec(uuid) of dxcapi.h.
++__CRT_UUID_DECL(IDxcCompiler, 0x8c210bf3, 0x011f, 0x4422, 0x8d, 0x70, 0x6f, 0x9a, 0xcb, 0x8d, 0xb6, 0x17)
++__CRT_UUID_DECL(IDxcLinker, 0xf1b5be2a, 0x62dd, 0x4327, 0xa1, 0xc2, 0x42, 0xac, 0x1e, 0x1e, 0x78, 0xe6)
++__CRT_UUID_DECL(IDxcUtils, 0x4605c4cb, 0x2019, 0x492a, 0xad, 0xa4, 0x65, 0xf2, 0x0b, 0xb7, 0xd6, 0x7f)
++#endif
++
+ namespace RT64 {
+     // ShaderCompiler
+ 
 diff --git a/src/render/rt64_texture_cache.cpp b/src/render/rt64_texture_cache.cpp
-index 0c4513b..1238019 100644
+index 0c4513b..e5ea39b 100644
 --- a/src/render/rt64_texture_cache.cpp
 +++ b/src/render/rt64_texture_cache.cpp
 @@ -19,6 +19,7 @@
@@ -412,7 +489,7 @@ index 0c4513b..1238019 100644
                  for (const ReplacementResolvedPath &resolvedPath : resolvedPathQueueCopy) {
                      Texture *replacementTexture = textureMap.replacementMap.getFromRelativePath(resolvedPath.fileSystemIndex, resolvedPath.relativePath);
                      Texture *lowMipCacheTexture = nullptr;
-@@ -1332,16 +1372,39 @@ namespace RT64 {
+@@ -1332,16 +1372,46 @@ namespace RT64 {
              else {
                  hashes[v] = hash;
              }
@@ -423,6 +500,13 @@ index 0c4513b..1238019 100644
 +            if (decodeTMEM && v == TMEMHasher::CurrentHashVersion && tlut == 0 && loadTile.fmt == G_IM_FMT_RGBA && loadTile.siz == G_IM_SIZ_16b &&
 +                loadTile.line == 17 && loadTile.tmem == 0 && (width == 64 || width == 65) && (height == 24 || height == 25)) {
 +                hashes[v] = TMEMHasher::hash(bytesTMEM.data(), loadTile, 64, 24, tlut, v);
++            }
++
++            // A tile of a 256-colour backdrop, the same way: 40x40 texels and two rows and columns more, the neighbours'
++            // or, past the picture's edge, whatever follows it.
++            if (decodeTMEM && v == TMEMHasher::CurrentHashVersion && tlut != 0 && loadTile.fmt == G_IM_FMT_CI && loadTile.siz == G_IM_SIZ_8b &&
++                loadTile.line == 6 && loadTile.tmem == 0 && (width == 41 || width == 42) && (height == 41 || height == 42)) {
++                hashes[v] = TMEMHasher::hash(bytesTMEM.data(), loadTile, 40, 40, tlut, v);
 +            }
 +        }
 +
@@ -453,7 +537,7 @@ index 0c4513b..1238019 100644
                      break;
                  }
              }
-@@ -1624,11 +1687,40 @@ namespace RT64 {
+@@ -1624,11 +1694,40 @@ namespace RT64 {
              waitForAllStreamThreads(false);
          }
  
@@ -520,7 +604,7 @@ index 1ed2132..3b0af74 100644
          static bool setLowMipCache(RenderDevice *device, RenderCommandList *commandList, const uint8_t *bytes, size_t byteCount, std::unique_ptr<RenderBuffer> &dstUploadResource, std::unordered_map<std::string, LowMipCacheTexture> &dstTextureMap, uint64_t &totalMemory);
 diff --git a/src/render/rt64_texture_smooth.h b/src/render/rt64_texture_smooth.h
 new file mode 100644
-index 0000000..8aaeb48
+index 0000000..56883b8
 --- /dev/null
 +++ b/src/render/rt64_texture_smooth.h
 @@ -0,0 +1,248 @@
@@ -711,20 +795,20 @@ index 0000000..8aaeb48
 +            out.resize(size_t(outWidth) * height * Scale * 4);
 +            for (int y = 0; y < int(height); y++) {
 +                for (int x = 0; x < int(width); x++) {
-+                    uint8_t near[9];
++                    uint8_t around[9];
 +                    bool flat = true;
 +                    for (int i = 0; i < 9; i++) {
 +                        int nx = std::min(std::max(x + i % 3 - 1, 0), int(width) - 1);
 +                        int ny = std::min(std::max(y + i / 3 - 1, 0), int(height) - 1);
-+                        near[i] = texels[size_t(ny) * width + nx];
-+                        flat = flat && (near[i] == near[0]);
++                        around[i] = texels[size_t(ny) * width + nx];
++                        flat = flat && (around[i] == around[0]);
 +                    }
 +
 +                    uint8_t *to = &out[(size_t(y) * Scale * outWidth + size_t(x) * Scale) * 4];
 +                    if (flat) {
 +                        for (int row = 0; row < Scale; row++) {
 +                            for (int column = 0; column < Scale; column++) {
-+                                std::memcpy(to + (size_t(row) * outWidth + column) * 4, colors[near[0]], 4);
++                                std::memcpy(to + (size_t(row) * outWidth + column) * 4, colors[around[0]], 4);
 +                            }
 +                        }
 +                        continue;
@@ -734,12 +818,12 @@ index 0000000..8aaeb48
 +                    for (int s = 0; s < Samples * Samples; s++) {
 +                        uint32_t sums[16] = {};
 +                        for (int i = 0; i < 9; i++) {
-+                            sums[near[i]] += weights[s][i];
++                            sums[around[i]] += weights[s][i];
 +                        }
-+                        uint8_t best = near[4];
++                        uint8_t best = around[4];
 +                        for (int i = 0; i < 9; i++) {
-+                            if (sums[near[i]] > sums[best]) {
-+                                best = near[i];
++                            if (sums[around[i]] > sums[best]) {
++                                best = around[i];
 +                            }
 +                        }
 +                        chosen[s] = best;

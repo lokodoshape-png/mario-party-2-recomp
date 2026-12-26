@@ -58,7 +58,8 @@ music by `tools/menu_music.py` (`res/raw/menu_music.ogg`), and its font is Lilit
 
 ## Language
 
-`MP_LANGUAGE=pt`, which the app sets from its own option or the phone's language, puts the menus in Brazilian Portuguese
+`MP_LANGUAGE=pt`, which the app sets from its own option or the phone's language, puts the menus in Brazilian Portuguese; a
+desktop program with no `MP_LANGUAGE` goes by the system's language
 (`src/game/menu_text.cpp`). The game's own text needs a file made from the ROM, `roms/game_text.bin`
 (`src/game/game_text.cpp` says its format), and a texture pack for the whole app is
 `roms/hd.rtz`, with the pictures of words in Portuguese in `roms/hd_pt.rtz` and those

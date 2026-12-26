@@ -10,6 +10,7 @@ recomp_prc_yield = 0x8F000010;
 recomp_prc_exit = 0x8F000014;
 recomp_prc_reset = 0x8F000018;
 recomp_survey_register = 0x8F00001C;
+recomp_overlay_words = 0x8F0000A4;
 osSendMesg_recomp = 0x8F000020;
 osJamMesg_recomp = 0x8F000024;
 osCreateMesgQueue_recomp = 0x8F000028;
